@@ -27,7 +27,7 @@ The left-drawer jar replaces two classes of that exact firmware. Do not put it o
 
 This is the normal way. It needs the SD card your unit's [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash) runs from, V3.6 or later.
 
-1. Download `audi-mhi2-high-improved-rvc-…-install-sd.zip` from the [latest release](https://github.com/Matas28731449/Audi-MHI2-High-Improved-Rear-View-Camera/releases) and unpack it. It holds one folder, `mod`, with three items in it: `command.sh`, `custom.sh` and the folder `improved-rvc`.
+1. Download `audi-mhi2-high-improved-rvc-…-install-sd.zip` from the [latest release](https://github.com/Matas28731449/mhi2-au37x-rvc/releases) and unpack it. It holds one folder, `mod`, with three items in it: `command.sh`, `custom.sh` and the folder `improved-rvc`.
 2. Copy those three items into the `mod` folder that is already on the M.I.B. card. Do not drag the unpacked `mod` folder itself onto the card: on a Mac, Finder replaces the folder instead of merging, and M.I.B.'s own files in `mod` would be gone. Eject the card properly.
 3. Put the card into SD slot 1 and open M.I.B. in the unit's engineering menu.
 4. Run `Advanced Settings → Run individual script`. It runs `/mod/command.sh` from the card.
