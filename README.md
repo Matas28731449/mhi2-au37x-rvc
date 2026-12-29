@@ -177,7 +177,7 @@ rm /net/mmx/mnt/app/eso/hmi/lsd/jars/rvc_left_drawer.jar
 
 You need the HMI code of your own unit; it is not in this repository.
 
-1. Copy `/mnt/app/eso/hmi/lsd/lsd.jxe` from the unit (it is also inside an M.I.B. backup).
+1. Copy `/ifs/lsd.jxe` from the unit (an M.I.B. backup holds it as `<unit>-lsd.jxe`).
 2. Convert it to a jar with [luka-dev/jxe2jar](https://github.com/luka-dev/jxe2jar). That project also ships the unit's class library, `libs/jcl/MHI2_ER_AU37x_P5089_MU1326/jcl.jar`.
 3. Build and test with a JDK 17 or newer:
 

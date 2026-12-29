@@ -2,6 +2,11 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.1
+
+- Fixed: the installer looked for the unit's `lsd.jxe` in the wrong folder, never found it, and therefore always skipped the left-side options list ("lsd.jxe on this unit is not the one the jar was built from"). It now reads `/ifs/lsd.jxe`, where the unit keeps it, and says what it found when the check fails.
+- The left-side options list has still not been tried on a car.
+
 ## v0.1.0
 
 First release, for `MHI2_ER_AU37x_P5089` (MU1326) only.

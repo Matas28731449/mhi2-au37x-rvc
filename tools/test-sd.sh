@@ -31,6 +31,7 @@ T=$WORK/unit
 CARD=$T/net/mmx/fs/sda0
 APP=$T/net/mmx/mnt/app
 LSD=$APP/eso/hmi/lsd
+LSD_JXE=$T/net/mmx/ifs/lsd.jxe      # where the real unit keeps it (boot image)
 IMAGES=$LSD/images/HMIEarlyAppsEvoHighScale
 KZBS=$LSD/kzbs/HMISystemEvoHighScale
 DM=$T/net/mmx/mnt/system/etc/eso/production/displaymanager.json
@@ -43,17 +44,17 @@ RC=0
 fresh_unit() {      # a stock P5089 unit with an M.I.B. card in slot 1
     rm -rf "$T"
     mkdir -p "$IMAGES" "$KZBS" "$LSD/jars" "$T/net/mmx/mnt/system/etc/eso/production" \
-             "$T/net/rcc/mnt/efs-persist/SWDL" "$T/tmp" "$CARD/mod/gem" "$CARD/apps/sbin"
+             "$T/net/rcc/mnt/efs-persist/SWDL" "$T/tmp" "$T/net/mmx/ifs" "$CARD/mod/gem" "$CARD/apps/sbin"
     cp "$MOD"/_originals/*.png "$IMAGES/"
     cp "$MOD"/_originals/*.kzb "$KZBS/"
     cp "$MOD/_originals/displaymanager.json" "$DM"
     echo "not a real jar" > "$LSD/jars/other_mod.jar"
-    echo "stand-in for the unit's HMI code" > "$LSD/lsd.jxe"
+    echo "stand-in for the unit's HMI code" > "$LSD_JXE"
     printf 'MHI2_ER_AU37x_P5089\n1e8a0ccc\n' > "$T/net/rcc/mnt/efs-persist/SWDL/CachedTrain.txt"
     echo "M.I.B. file that must survive" > "$CARD/mod/gem/keep.txt"
-    set -- $(cksum "$LSD/lsd.jxe")
+    set -- $(cksum "$LSD_JXE")
     LSD_CRC=$1; LSD_SIZE=$2
-    if command -v sha1sum > /dev/null 2>&1; then set -- $(sha1sum "$LSD/lsd.jxe"); else set -- $(shasum -a 1 "$LSD/lsd.jxe"); fi
+    if command -v sha1sum > /dev/null 2>&1; then set -- $(sha1sum "$LSD_JXE"); else set -- $(shasum -a 1 "$LSD_JXE"); fi
     LSD_SHA=$1
 }
 
@@ -141,10 +142,22 @@ scenarios() {
     all_stock "other firmware"; missing "$JAR" "jar installed on other firmware"; missing "$STATE" "state folder made"
 
     echo " 7 different HMI code: camera part only"
-    fresh_unit; card "$INSTALL_ZIP"; echo "changed" >> "$LSD/lsd.jxe"
+    fresh_unit; card "$INSTALL_ZIP"; echo "changed" >> "$LSD_JXE"
     run
     rc_is 0 "different lsd.jxe"; said "Left-side options list: skipped"; said "Installed, except"
+    said "not the one the jar was built from"; said "!!   expected "
     all_modified "different lsd.jxe"; missing "$JAR" "jar installed on different HMI code"
+
+    echo " 7b HMI code not where it is expected: camera part only, and it says so"
+    fresh_unit; card "$INSTALL_ZIP"; rm "$LSD_JXE"
+    run
+    rc_is 0 "missing lsd.jxe"; said "ifs/lsd.jxe not found"; said "Left-side options list: skipped"
+    all_modified "missing lsd.jxe"; missing "$JAR" "jar installed without checking the HMI code"
+
+    echo " 7c a same-named file in the jars' parent folder is not taken for the HMI code"
+    fresh_unit; card "$INSTALL_ZIP"; cp "$LSD_JXE" "$LSD/lsd.jxe"; echo "changed" >> "$LSD_JXE"
+    run
+    rc_is 0 "decoy lsd.jxe"; said "Left-side options list: skipped"; missing "$JAR" "jar installed from a decoy check"
 
     echo " 8 a file damaged on the card: nothing is written"
     fresh_unit; card "$INSTALL_ZIP"; echo "x" >> "$CARD/mod/improved-rvc/fullscreen/kzbs/OPS_AU370.kzb"

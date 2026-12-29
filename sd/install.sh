@@ -58,7 +58,13 @@ if [ "$WANT_DRAWER" = 1 ]; then
     else
         say "checking the unit's HMI code (a few seconds)..."
         if ! lsd_matches; then
-            say "!! lsd.jxe on this unit is not the one the jar was built from."
+            if [ ! -f "$LSD_JXE" ]; then
+                say "!! $LSD_JXE not found, cannot check the HMI code."
+            else
+                say "!! lsd.jxe on this unit is not the one the jar was built from."
+                say "!!   found    ${LSD_FOUND:-nothing}"
+                say "!!   expected $LSD_WANT"
+            fi
             say "!! Left-side options list: skipped."
             WANT_DRAWER=0
             SKIPPED=1

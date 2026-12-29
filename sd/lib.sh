@@ -10,6 +10,9 @@ APP=$ROOT/net/mmx/mnt/app
 SYS=$ROOT/net/mmx/mnt/system
 LSD=$APP/eso/hmi/lsd
 JARS=$LSD/jars
+# The HMI code itself is not in that folder: it is part of the boot image.
+# M.I.B.'s backup reads it from here too.
+LSD_JXE=$ROOT/net/mmx/ifs/lsd.jxe
 IMAGES=$LSD/images/HMIEarlyAppsEvoHighScale
 KZBS=$LSD/kzbs/HMISystemEvoHighScale
 DM_DIR=$SYS/etc/eso/production
@@ -135,9 +138,12 @@ read_train() {
 
 # The unit's HMI code is the one the left-drawer jar was built from.
 lsd_matches() {
-    [ "$(size_of "$LSD/lsd.jxe")" = "$LSD_SIZE" ] || return 1
-    if [ "$KIND" = crc ]; then want=$LSD_CRC; else want=$LSD_SHA; fi
-    [ "$(sum_of "$LSD/lsd.jxe")" = "$want" ]
+    LSD_WANT=$LSD_SIZE
+    LSD_FOUND=$(size_of "$LSD_JXE")
+    [ "$LSD_FOUND" = "$LSD_WANT" ] || return 1
+    if [ "$KIND" = crc ]; then LSD_WANT=$LSD_CRC; else LSD_WANT=$LSD_SHA; fi
+    LSD_FOUND=$(sum_of "$LSD_JXE")
+    [ "$LSD_FOUND" = "$LSD_WANT" ]
 }
 
 # Sets FIRMWARE to "ok" or "other" and says which.
