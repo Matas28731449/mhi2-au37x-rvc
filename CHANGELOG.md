@@ -2,6 +2,13 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.4
+
+v0.1.3 was confirmed on a car: list on the left at its stock size, line and tab at the left screen edge, left softkey lit, no black bars at the sides. One faint line was still left at the popup's old border.
+
+- That line is a second copy: the camera view (and the trailer view) draws the same line image under the popup's, at the same place. v0.1.3 moved only the popup's. The view's copy is now made fully transparent while the view is the current screen. No image is changed, so the line at the left edge stays.
+- Passed desktop tests only.
+
 ## v0.1.3
 
 The second try on a car showed that v0.1.2 put the options list on the wrong side. The stock list already opens left of the sensor view (21–506 px); v0.1.1's photo, which the "stock position" had been read from, showed that release's own mirroring. v0.1.2 mirrored the list once more, onto the sensor view. The list is now left where the stock software puts it.

@@ -44,6 +44,9 @@ import de.esolutions.hmi.widgets.audi.evo.widgets.PopupDrawerController;
  *    takes the right softkey before the screen sees it, so that drawer was
  *    not reachable there either).
  *  - While the list is open the left softkey is lit instead of the right.
+ *  - The parking view draws a second copy of the line under the popup's, at
+ *    the same place (screen x 526). That copy is made fully transparent, so
+ *    no line is left where the popup's border used to be.
  *
  * The sensors popup itself, the list and the camera picture are not touched.
  *
@@ -72,6 +75,10 @@ public final class LeftDrawer {
     private static final int LIGHT_RIGHT = 78;
     /** Width of the line's image (2100003.png). Its widget has no size of its own. */
     private static final int LINE_WIDTH = 5;
+    /** The line's image. */
+    private static final int LINE_IMAGE = 2100003;
+    /** How many levels of a parking view are searched for its copy of the line. */
+    private static final int SEARCH_DEPTH = 4;
 
     /** Full-screen parking views. */
     private static final int SCREEN_PARKING_PLA = 2100000;
@@ -104,6 +111,10 @@ public final class LeftDrawer {
     private static int lineWidth;
     private static int lineHeight;
 
+    /** The parking view's own copy of the line while it is hidden, with its opacity before. */
+    private static IconController screenLine;
+    private static float screenLineOpacity;
+
     private LeftDrawer() {
     }
 
@@ -124,14 +135,17 @@ public final class LeftDrawer {
             if (wanted(terminal, screen)) {
                 focusManager = manager;
                 active = true;
+                hideScreenLine(screen);
             } else if (manager == focusManager) {
                 active = false;
                 focusManager = null;
+                showScreenLine();
             }
             update();
         } catch (Throwable t) {
             active = false;
             focusManager = null;
+            showScreenLine();
             try {
                 restoreHint();
             } catch (Throwable t2) {
@@ -344,6 +358,84 @@ public final class LeftDrawer {
             box.setBounds(lineX, lineY, lineWidth, lineHeight);
             repaint(box);
         }
+    }
+
+    // ------------------------------------------------------------------ the parking view's own line
+
+    /**
+     * The camera view and the trailer view each hold an icon of their own
+     * with the line's image, at the place of the popup's border. It is made
+     * fully transparent while the view is the current screen. A failure here
+     * leaves that line visible and changes nothing else.
+     */
+    private static void hideScreenLine(Object screen) {
+        try {
+            IconController icon = null;
+            if (screen instanceof AbstractWidget) {
+                icon = findLine((AbstractWidget) screen, SEARCH_DEPTH);
+            }
+            if (icon == screenLine) {
+                return;
+            }
+            showScreenLine();
+            if (icon != null) {
+                screenLineOpacity = icon.getOpacityGuide();
+                icon.setOpacityGuide(0.0f);
+                screenLine = icon;
+                repaint(icon);
+            }
+        } catch (Throwable t) {
+            // the line stays
+        }
+    }
+
+    private static void showScreenLine() {
+        IconController icon = screenLine;
+        if (icon == null) {
+            return;
+        }
+        screenLine = null;
+        try {
+            icon.setOpacityGuide(screenLineOpacity);
+            repaint(icon);
+        } catch (Throwable t) {
+            // the view is gone
+        }
+    }
+
+    /** First icon below the widget that can show the line's image. Popups are not searched. */
+    private static IconController findLine(AbstractWidget widget, int depth) {
+        List children = widget.getChildren();
+        if (children == null) {
+            return null;
+        }
+        for (int i = 0; i < children.size(); i++) {
+            Object child = children.get(i);
+            if (child instanceof IconController) {
+                if (showsLine((IconController) child)) {
+                    return (IconController) child;
+                }
+            } else if (depth > 1 && child instanceof AbstractWidget && !(child instanceof PartialPopupController)) {
+                IconController found = findLine((AbstractWidget) child, depth - 1);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean showsLine(IconController icon) {
+        int[] images = icon.getBitmapIndices();
+        if (images == null) {
+            return false;
+        }
+        for (int i = 0; i < images.length; i++) {
+            if (images[i] == LINE_IMAGE) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void repaint(AbstractWidget widget) {

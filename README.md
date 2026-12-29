@@ -7,7 +7,7 @@ Rear-view camera improvements for the Audi MIB2 High MMI (MHI2, Harman).
 | Part | What it does | Status |
 | --- | --- | --- |
 | [`fullscreen-camera/`](fullscreen-camera/) | Shows the camera picture across the whole screen, with the parking-sensor view drawn over it on the right | From [mrfixpl/Audi-MHI2-RVC-fullscreen](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen), with the camera's blank side edges trimmed |
-| [`left-drawer/`](left-drawer/) | Moves the hint tab of the parking-sensor popup and the line it sits on to the left screen edge, and opens the popup's options list with the left softkey instead of the right | New. Tab and keys confirmed on a car; **the line, the softkey light and the trimmed camera edges have passed desktop tests only** |
+| [`left-drawer/`](left-drawer/) | Moves the hint tab of the parking-sensor popup and the line it sits on to the left screen edge, and opens the popup's options list with the left softkey instead of the right | New. Tab, line, keys, softkey light and the trimmed camera edges confirmed on a car; **removing the camera view's second line has passed desktop tests only** |
 
 The two parts are independent. Install either or both.
 
@@ -131,7 +131,7 @@ Only while one of the four full-screen parking views is the current screen (came
 
 | | Stock | With the patch |
 | --- | --- | --- |
-| Line | down the popup's left border (526 px) | down the left screen edge |
+| Line | down the popup's left border (526 px), drawn twice: once by the popup, once by the camera view under it | the popup's is down the left screen edge; the camera view's is not drawn |
 | Hint tab | sticks out of the line to the left (about 502–523 px) | sticks out of the line to the right (about 8–29 px), turned around |
 | Options list | 21–506 px, left of the sensor view | unchanged |
 | Left softkey | nothing | opens / closes the list |
@@ -212,9 +212,10 @@ The popup has an options drawer of its own, separate from the option drawer of t
 - answers that drawer's "is this my key?" questions with the left softkey and the rotary pushed left instead of the right ones, and keeps the screen's own drawers from reacting to the same keys;
 - shifts the container that holds the line so the line starts at the left screen edge;
 - mirrors the container that holds the hint tab, with the mirroring the stock software uses for right-to-left languages, placed so the tab is the mirror image of where it was about the line;
-- names the left softkey when the HMI asks which one to light for the open list.
+- names the left softkey when the HMI asks which one to light for the open list;
+- makes the parking view's own copy of the line fully transparent. The camera view and the trailer view each draw the same line image at the popup's border, under the popup's; moving the popup's copy alone would leave that one behind.
 
-The line and the tab are put back when the parking view is left or the popup goes away.
+The line and the tab are put back when the parking view is left or the popup goes away, and the view's line gets its opacity back when the view is left.
 
 The patched classes are `DrawerFocusManager` (screen changes, the screen's own drawer keys, the softkey light) and `PopupDrawerController` (the popup drawer's keys and lifetime). Each wrapper catches every error and falls back to the stock method.
 

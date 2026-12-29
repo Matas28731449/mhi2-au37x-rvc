@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import de.audi.atip.hmi.event.JoystickEvent;
 import de.audi.atip.hmi.event.KeyEvent;
 import de.audi.atip.hmi.view.Screen;
+import de.esolutions.hmi.widgets.audi.evo.ScreenWidgetEVO;
 import de.esolutions.graphics.eal.api.IINodeText;
 import de.esolutions.graphics.eal.api.INode;
 import de.esolutions.graphics.eal.api.INode3D;
@@ -356,6 +357,7 @@ public class Harness {
         IconController background = new IconController();
         background.setBounds(11, 0, 272, 440);
         IconController divider = new IconController();
+        divider.setBitmaps(new int[] {127, 2100003, 2100003, 127});
         divider.setBounds(11, 0, 0, 0);
         MirroredContainerController dividerBox = new MirroredContainerController();
         dividerBox.setBounds(0, 0, 304, 480);
@@ -574,7 +576,93 @@ public class Harness {
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
         check("clean at the end", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror && dividerBox.getX() == 0);
 
-        System.out.println("15. a popup without a line: the tab alone goes to the edge");
+        System.out.println("15. the parking view's own copy of the line (at the popup's old border, 526)");
+        // camera view, as the stock screen file builds it
+        IconController viewBackground = new IconController();
+        viewBackground.setBitmaps(new int[] {127, 0x200B22, 127, 1007});
+        viewBackground.setBounds(526, 0, 272, 480);
+        IconController viewLine = new IconController();
+        viewLine.setBitmaps(new int[] {127, 2100003, 2100003, 127});
+        viewLine.setBounds(526, 0, 0, 0);
+        MirroredContainerController viewBox = new MirroredContainerController();
+        viewBox.setBounds(0, 0, 800, 480);
+        viewBox.add(viewBackground);
+        viewBox.add(viewLine);
+        viewBox.add(new ContainerController());
+        ScreenWidgetEVO camera = new ScreenWidgetEVO(2100001);
+        camera.add(viewBox);
+        // trailer view: the same icon, one level deeper
+        IconController trailerLine = new IconController();
+        trailerLine.setBitmaps(new int[] {127, 2100003, 2100003, 127});
+        trailerLine.setBounds(526, 0, 0, 0);
+        MirroredContainerController trailerBox = new MirroredContainerController();
+        trailerBox.setBounds(0, 0, 800, 480);
+        trailerBox.add(trailerLine);
+        ContainerController trailerHolder = new ContainerController();
+        trailerHolder.add(trailerBox);
+        ScreenWidgetEVO trailer = new ScreenWidgetEVO(2100002);
+        trailer.add(trailerHolder);
+        // a view that carries a popup with a line of its own: popups are not searched
+        IconController nestedLine = new IconController();
+        nestedLine.setBitmaps(new int[] {127, 2100003, 2100003, 127});
+        PartialPopupController nestedPopup = new PartialPopupController(2100009);
+        nestedPopup.add(nestedLine);
+        ScreenWidgetEVO sensorsView = new ScreenWidgetEVO(2100037);
+        sensorsView.add(nestedPopup);
+        check("the views report their ids", camera.getID() == 2100001 && trailer.getID() == 2100002 && sensorsView.getID() == 2100037);
+        check("stock: the view's line is opaque", viewLine.getOpacityGuide() == 1f && trailerLine.getOpacityGuide() == 1f);
+
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        check("camera view: active, popup's line on the left", LeftDrawer.isLeft() && dividerBox.getX() == -526);
+        check("camera view: its own line is fully transparent", viewLine.getOpacityGuide() == 0f);
+        float drawn = -1f;
+        try {
+            drawn = viewLine.getRenderOpacity();
+        } catch (Throwable t) {
+            System.out.println("        (stock getRenderOpacity stopped without a running HMI: " + shorten(t) + ")");
+        }
+        System.out.println("        (stock renderer would draw the view's line with opacity " + drawn + ")");
+        check("the stock renderer draws it with opacity 0", drawn == 0f);
+        check("nothing else in the view is touched", viewBackground.getOpacityGuide() == 1f && viewLine.getX() == 526 && viewBox.getX() == 0);
+        check("the popup's own line stays visible", divider.getOpacityGuide() == 1f);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        check("same view again: still transparent", viewLine.getOpacityGuide() == 0f);
+        callStock(otherDfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("a screen change on another display: still transparent", viewLine.getOpacityGuide() == 0f);
+
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, trailer});
+        check("camera view -> trailer view: camera's line back, trailer's transparent",
+                viewLine.getOpacityGuide() == 1f && trailerLine.getOpacityGuide() == 0f);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, sensorsView});
+        check("-> sensors view: trailer's line back, a popup inside a view is not searched",
+                trailerLine.getOpacityGuide() == 1f && nestedLine.getOpacityGuide() == 1f && LeftDrawer.isActive());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("leaving the parking view: the line is as it was", viewLine.getOpacityGuide() == 1f && !LeftDrawer.isActive());
+
+        viewLine.setOpacityGuide(0.5f);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        check("a line that was half transparent: hidden", viewLine.getOpacityGuide() == 0f);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("and half transparent again afterwards", viewLine.getOpacityGuide() == 0.5f);
+        viewLine.setOpacityGuide(1f);
+
+        ltrLanguage = false;
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        check("right-to-left language: the view's line is left alone", viewLine.getOpacityGuide() == 1f && !LeftDrawer.isActive());
+        ltrLanguage = true;
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+
+        destroyWidget.invoke(drawer);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, camera});
+        check("no popup alive: the view's line is hidden all the same", viewLine.getOpacityGuide() == 0f && !LeftDrawer.isLeft());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("and back", viewLine.getOpacityGuide() == 1f);
+        initializeWidget.invoke(drawer);
+        check("clean before the last part", !LeftDrawer.isActive() && hintBox.getX() == 0 && dividerBox.getX() == 0);
+
+        System.out.println("16. a popup without a line: the tab alone goes to the edge");
         popup.remove(dividerBox);
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
         destroyWidget.invoke(drawer);
