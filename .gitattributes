@@ -1,0 +1,10 @@
+# The scripts run on the unit straight from the card: a CRLF line ending would
+# stop them at the first line.
+*.sh    text eol=lf
+
+# Firmware files must stay byte for byte as they are.
+fullscreen-camera/** -text
+*.jar   binary
+*.png   binary
+*.kzb   binary
+*.jpg   binary

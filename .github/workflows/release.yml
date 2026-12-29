@@ -1,0 +1,82 @@
+# Every push and pull request: checks the jar, runs the SD card packages
+# against a fake unit, and keeps the two archives as a workflow artifact.
+#
+# Pushing a tag vX.Y.Z additionally publishes a release with
+#   audi-mhi2-high-improved-rvc-vX.Y.Z-install-sd.zip
+#   audi-mhi2-high-improved-rvc-vX.Y.Z-uninstall-sd.zip
+#   SHA256SUMS
+# and the tag's section of CHANGELOG.md as the notes. A tag with a hyphen
+# (v0.1.0-beta.1) is published as a pre-release.
+name: release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to create the release on a tag
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install ksh (the unit's shell is a ksh)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ksh zip unzip
+
+      # The jar cannot be rebuilt here: that needs the unit's own HMI code,
+      # which is not in the repository. So check the committed one instead.
+      - name: Check the left-drawer jar
+        run: |
+          set -eu
+          J=left-drawer/rvc_left_drawer.jar
+          unzip -tq "$J"
+          want="de/esolutions/hmi/widgets/audi/base/eal/WrappedNode3D.class de/esolutions/hmi/widgets/audi/evo/DrawerFocusManager.class rvcmod/leftdrawer/LeftDrawer.class "
+          have=$(unzip -Z1 "$J" | LC_ALL=C sort | tr '\n' ' ')
+          [ "$have" = "$want" ] || { echo "unexpected jar contents: $have"; exit 1; }
+          for c in $want; do
+            head=$(unzip -p "$J" "$c" | od -An -tx1 -N8 | tr -d ' \n')
+            # magic cafebabe, then class-file version 46 (0x2e): what the unit's Java VM accepts
+            [ "$head" = "cafebabe0000002e" ] || { echo "$c: unexpected class header $head"; exit 1; }
+          done
+
+      - name: Run the SD card packages against a fake unit
+        run: sh tools/test-sd.sh sh dash ksh
+
+      - name: Build the SD card packages
+        run: |
+          set -eu
+          case "$GITHUB_REF" in
+            refs/tags/v*) VER=$GITHUB_REF_NAME ;;
+            *) VER=$(git rev-parse --short HEAD) ;;
+          esac
+          sh tools/package.sh "$VER"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sd-packages
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          awk -v tag="$GITHUB_REF_NAME" '
+            /^## / { if (found) exit; found = ($2 == tag); next }
+            found' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          flags=""
+          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag $flags

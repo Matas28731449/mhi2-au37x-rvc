@@ -23,7 +23,52 @@ The left-drawer jar replaces two classes of that exact firmware. Do not put it o
 - Take a full backup of the unit first (for example with the M.I.B. toolbox) and keep it off the internet: it contains your VIN and licence data.
 - Not for commercial use.
 
-## Connecting
+## Install from the M.I.B. SD card
+
+This is the normal way. It needs the SD card your unit's [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash) runs from, V3.6 or later.
+
+1. Download `audi-mhi2-high-improved-rvc-…-install-sd.zip` from the [latest release](https://github.com/Matas28731449/Audi-MHI2-High-Improved-Rear-View-Camera/releases) and unpack it. It holds one folder, `mod`, with three items in it: `command.sh`, `custom.sh` and the folder `improved-rvc`.
+2. Copy those three items into the `mod` folder that is already on the M.I.B. card. Do not drag the unpacked `mod` folder itself onto the card: on a Mac, Finder replaces the folder instead of merging, and M.I.B.'s own files in `mod` would be gone. Eject the card properly.
+3. Put the card into SD slot 1 and open M.I.B. in the unit's engineering menu.
+4. Run `Advanced Settings → Run individual script`. It runs `/mod/command.sh` from the card.
+5. Read the lines on screen. The last one is `DONE. Now reboot the unit.`, or `!! NOT DONE` with the reason in the lines marked `!!` above it.
+6. Reboot. On the A3 8V: hold NAV/MAP + RADIO + the rotary knob until the screen goes dark.
+
+Before it writes anything the installer checks that every file on the card is intact, that the firmware is `MHI2_ER_AU37x_P5089`, and that the files it is about to replace exist. The left-drawer jar is installed only if the unit's `lsd.jxe` is the exact file the jar was built from. Running it again is harmless.
+
+To install only one part, put an empty file with one of these names into `mod/improved-rvc/` on the card:
+
+| File | Effect |
+| --- | --- |
+| `SKIP_LEFT_DRAWER` | fullscreen camera only |
+| `SKIP_FULLSCREEN` | left-side options list only |
+
+A copy of the on-screen log is left on the card as `mod/improved-rvc/last_run.log`.
+
+### Uninstall
+
+Same steps with `audi-mhi2-high-improved-rvc-…-uninstall-sd.zip`; copying it over the install package on the card is fine. It removes the jar and puts the camera files back: the unit's own copy where the installer had to save one, otherwise the stock P5089 file from the card.
+
+### What is in the packages
+
+Both archives hold the same files and differ only in `MODE`:
+
+| On the card | Purpose |
+| --- | --- |
+| `mod/command.sh` | what `Run individual script` starts; hands over to `custom.sh` |
+| `mod/custom.sh` | finds `improved-rvc` and runs the installer or uninstaller; also what the older `Run Custom Script` menu item starts |
+| `mod/improved-rvc/MODE` | `install` or `uninstall` |
+| `mod/improved-rvc/install.sh`, `uninstall.sh`, `lib.sh` | the scripts |
+| `mod/improved-rvc/MANIFEST`, `VERSION` | checksums of every file, and the release |
+| `mod/improved-rvc/fullscreen/` | the modified `displaymanager.json`, 15 images, 4 `.kzb` files |
+| `mod/improved-rvc/stock/` | the stock versions of the same 20 files, for the uninstall |
+| `mod/improved-rvc/left-drawer/rvc_left_drawer.jar` | the options-list patch |
+
+## Install by hand over SSH
+
+The rest of this page describes each part and how to copy it yourself.
+
+### Connecting
 
 SSH access and the root password are described in the [upstream project](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen) and its [wiki page](http://wiki.mib-helper.com/index.php?title=Audi_MHI2_RVC_fullscreen_patch).
 
@@ -98,7 +143,7 @@ Things to expect:
 - If the patch cannot find the list panel, the list opens on the right as in stock rather than risk mirrored text.
 - Any error inside the patch falls back to the stock behaviour.
 
-### Install
+### Install by hand
 
 The unit's start script puts every jar in `/mnt/app/eso/hmi/lsd/jars/` ahead of the stock HMI code, so installing is copying one file. Nothing stock is overwritten.
 
@@ -126,7 +171,7 @@ rm /net/mmx/mnt/app/eso/hmi/lsd/jars/rvc_left_drawer.jar
 
 ### Together with the CarPlay mod
 
-[chefranov/mhi2-au37x-carplay](https://github.com/chefranov/mhi2-au37x-carplay) keeps its jars in the same folder. The two do not replace any of the same classes. Its installer stops when it finds a jar it does not know, so remove `rvc_left_drawer.jar` before reinstalling or updating that mod and copy it back afterwards.
+[chefranov/mhi2-au37x-carplay](https://github.com/chefranov/mhi2-au37x-carplay) keeps its jars in the same folder. The two do not replace any of the same classes. Its installer stops when it finds a jar it does not know, so run this project's uninstall package (or remove `rvc_left_drawer.jar`) before reinstalling or updating that mod, and install again afterwards. Both projects use `mod/command.sh` and `mod/custom.sh` on the card, so whichever package you copied last is the one that runs.
 
 ## Building the left-drawer jar
 
@@ -157,6 +202,20 @@ Without the variables both scripts look in a local `_workspace/` folder, which g
 The HMI draws the open list and the closed hint icon on two render layers of their own, and can mirror each layer; that is how the stock HMI puts the drawer on the left for right-to-left languages. While a parking view is shown, the patch mirrors those two layers and nothing else, then mirrors the list panel back around its own box. Inside the panel the two mirrors cancel, so rows, text and scrollbar look exactly as stock. The rows are drawn into an offscreen texture that the panel displays, which is why the panel is un-mirrored as a whole rather than text by text.
 
 The patched classes are `DrawerFocusManager` (screen changes, softkeys, rotary pushes) and `WrappedNode3D` (the horizontal flip of a scene node). Each wrapper catches every error and falls back to the stock method.
+
+## Releases
+
+Pushing a tag `vX.Y.Z` makes [the workflow](.github/workflows/release.yml) publish a release with the install and uninstall archives and `SHA256SUMS`; the notes are that tag's section of [CHANGELOG.md](CHANGELOG.md). Every other push builds the same archives as a workflow artifact. The workflow cannot rebuild the jar, because that needs the unit's HMI code, so it packages the committed one after checking its contents.
+
+```bash
+sh tools/package.sh v0.0.0
+```
+
+```bash
+sh tools/test-sd.sh sh dash ksh
+```
+
+The first builds both archives into `dist/`. The second runs them against a fake unit under each shell named: install, repeat, uninstall, wrong firmware, damaged card and more.
 
 ## Credits and licence
 

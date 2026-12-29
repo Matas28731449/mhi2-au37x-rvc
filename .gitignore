@@ -12,3 +12,4 @@ lsd.jar
 jcl.jar
 
 .DS_Store
+dist/
