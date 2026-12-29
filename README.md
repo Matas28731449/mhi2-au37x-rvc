@@ -2,10 +2,10 @@
 
 Rear-view camera improvements for the Audi MIB2 High MMI (MHI2, Harman).
 
-| Part | What it does | Status |
+| Part | What it does | Origin |
 | --- | --- | --- |
 | [`fullscreen-camera/`](fullscreen-camera/) | Shows the camera picture across the whole screen, with the parking-sensor view drawn over it on the right | From [mrfixpl/Audi-MHI2-RVC-fullscreen](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen), with the camera's blank side edges trimmed |
-| [`left-drawer/`](left-drawer/) | Moves the hint tab of the parking-sensor popup and the line it sits on to the left screen edge, and opens the popup's options list with the left softkey instead of the right | New. Tab, line, keys, softkey light and the trimmed camera edges confirmed on a car; **removing the camera view's second line and the 6 px shift of the list have passed desktop tests only** |
+| [`left-drawer/`](left-drawer/) | Moves the hint tab of the parking-sensor popup and the line it sits on to the left screen edge, and opens the popup's options list with the left softkey instead of the right | New in this project |
 
 The SD card package installs both parts as one set.
 
