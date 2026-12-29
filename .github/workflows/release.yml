@@ -2,8 +2,8 @@
 # against a fake unit, and keeps the two archives as a workflow artifact.
 #
 # Pushing a tag vX.Y.Z additionally publishes a release with
-#   audi-mhi2-high-improved-rvc-vX.Y.Z-install-sd.zip
-#   audi-mhi2-high-improved-rvc-vX.Y.Z-uninstall-sd.zip
+#   mhi2-au37x-rvc-vX.Y.Z-install-sd.zip
+#   mhi2-au37x-rvc-vX.Y.Z-uninstall-sd.zip
 #   SHA256SUMS
 # and the tag's section of CHANGELOG.md as the notes. A tag with a hyphen
 # (v0.1.0-beta.1) is published as a pre-release.

@@ -2,6 +2,11 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release.
 
+## v0.1.0-beta.2
+
+- The archives are now named `mhi2-au37x-rvc-…-install-sd.zip` and `mhi2-au37x-rvc-…-uninstall-sd.zip`, after the repository. Their contents are the same as in v0.1.0-beta.1.
+- The left-side options list still has not been tried on a car. To install without it, put an empty file named `SKIP_LEFT_DRAWER` into `mod/improved-rvc/` on the card.
+
 ## v0.1.0-beta.1
 
 First packaged build, for `MHI2_ER_AU37x_P5089` (MU1326) only.

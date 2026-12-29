@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds the two SD card archives into dist/:
-#   audi-mhi2-high-improved-rvc-<version>-install-sd.zip
-#   audi-mhi2-high-improved-rvc-<version>-uninstall-sd.zip
+#   mhi2-au37x-rvc-<version>-install-sd.zip
+#   mhi2-au37x-rvc-<version>-uninstall-sd.zip
 # plus SHA256SUMS. Usage: tools/package.sh [version]
 #
 # Each archive holds one folder, mod, to be merged into the mod folder of the
@@ -10,7 +10,7 @@ set -eu
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 VER=${1:-dev}
-NAME=audi-mhi2-high-improved-rvc-$VER
+NAME=mhi2-au37x-rvc-$VER
 DIST=$REPO/dist
 STAGE=$DIST/stage
 PAY=$STAGE/mod/improved-rvc

@@ -27,7 +27,7 @@ The left-drawer jar replaces two classes of that exact firmware. Do not put it o
 
 This is the normal way. It needs the SD card your unit's [M.I.B.](https://github.com/Mr-MIBonk/M.I.B._More-Incredible-Bash) runs from, V3.6 or later.
 
-1. Download `audi-mhi2-high-improved-rvc-…-install-sd.zip` from the [latest release](https://github.com/Matas28731449/mhi2-au37x-rvc/releases) and unpack it. It holds one folder, `mod`, with three items in it: `command.sh`, `custom.sh` and the folder `improved-rvc`.
+1. Download `mhi2-au37x-rvc-…-install-sd.zip` from the [latest release](https://github.com/Matas28731449/mhi2-au37x-rvc/releases) and unpack it. It holds one folder, `mod`, with three items in it: `command.sh`, `custom.sh` and the folder `improved-rvc`.
 2. Copy those three items into the `mod` folder that is already on the M.I.B. card. Do not drag the unpacked `mod` folder itself onto the card: on a Mac, Finder replaces the folder instead of merging, and M.I.B.'s own files in `mod` would be gone. Eject the card properly.
 3. Put the card into SD slot 1 and open M.I.B. in the unit's engineering menu.
 4. Run `Advanced Settings → Run individual script`. It runs `/mod/command.sh` from the card.
@@ -47,7 +47,7 @@ A copy of the on-screen log is left on the card as `mod/improved-rvc/last_run.lo
 
 ### Uninstall
 
-Same steps with `audi-mhi2-high-improved-rvc-…-uninstall-sd.zip`; copying it over the install package on the card is fine. It removes the jar and puts the camera files back: the unit's own copy where the installer had to save one, otherwise the stock P5089 file from the card.
+Same steps with `mhi2-au37x-rvc-…-uninstall-sd.zip`; copying it over the install package on the card is fine. It removes the jar and puts the camera files back: the unit's own copy where the installer had to save one, otherwise the stock P5089 file from the card.
 
 ### What is in the packages
 
