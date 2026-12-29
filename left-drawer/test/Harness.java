@@ -5,6 +5,8 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 
+import de.audi.atip.hmi.event.JoystickEvent;
+import de.audi.atip.hmi.event.KeyEvent;
 import de.audi.atip.hmi.view.Screen;
 import de.esolutions.graphics.eal.api.IINodeText;
 import de.esolutions.graphics.eal.api.INode;
@@ -14,27 +16,32 @@ import de.esolutions.hmi.widgets.audi.base.AbstractWidget;
 import de.esolutions.hmi.widgets.audi.base.HMITerminalImpl;
 import de.esolutions.hmi.widgets.audi.base.eal.AbstractWrappedNode3DText;
 import de.esolutions.hmi.widgets.audi.base.eal.EALManager;
-import de.esolutions.hmi.widgets.audi.base.eal.WrappedLayer;
 import de.esolutions.hmi.widgets.audi.base.eal.WrappedNode3D;
 import de.esolutions.hmi.widgets.audi.base.widgets.AbstractWidgetController;
 import de.esolutions.hmi.widgets.audi.evo.DrawerFocusManager;
 import de.esolutions.hmi.widgets.audi.evo.high.HMITerminalImplMIB2High;
+import de.esolutions.hmi.widgets.audi.evo.high.RedrawContextHigh;
 import de.esolutions.hmi.widgets.audi.evo.high.widgets.CompositeRendererHigh;
-import de.esolutions.hmi.widgets.audi.evo.high.widgets.menu.MenuRendererHigh;
+import de.esolutions.hmi.widgets.audi.evo.high.widgets.MirrorRendererHigh;
+import de.esolutions.hmi.widgets.audi.evo.high.widgets.MirroredContainerController;
+import de.esolutions.hmi.widgets.audi.evo.high.widgets.PopupDrawerRendererHigh;
 import de.esolutions.hmi.widgets.audi.evo.widgets.ContainerController;
-import de.esolutions.hmi.widgets.audi.evo.widgets.DrawerController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.IconController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.LabelController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.PartialPopupController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.PopupDrawerController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.menu.MenuController;
 import rvcmod.leftdrawer.LeftDrawer;
 
 /**
- * Desktop test of the patched classes. The native graphics objects are faked
- * and the widget objects are created without running their constructors;
- * everything else is the real (patched) HMI code from the jar under test.
- * Run with -Xverify:all so the JVM verifies every class it loads.
+ * Desktop test of the patched classes. The native graphics objects are faked;
+ * the widgets are the real stock classes (the three patched ones from the jar
+ * under test), built the way the stock parking popup builds them. Run with
+ * -Xverify:all so the JVM verifies every class it loads.
  *
- * The scene copies the geometry of the parking option drawer on the 800x480
- * screen: list panel 586x325 at (179, 78), hint icon 21 px wide at x = 775,
- * sensors view 272 px wide at x = 526.
+ * The scene copies the stock sensors popup on the 800x480 screen: popup
+ * 287 px wide at x = 515, hint tab 21 px wide at popup x = -13 (screen
+ * 502..523), options list 485 px wide in a drawer at x = 21.
  */
 public class Harness {
 
@@ -151,6 +158,12 @@ public class Harness {
         f.set(target, value);
     }
 
+    /** A log channel that writes nothing. */
+    static class QuietLog extends de.audi.atip.log.LogChannel {
+        public void log(int a, String b, Object c, Object d, Object e, Object f, long g, long h, long i, int j, Throwable k) { }
+        public void log(int a, int b, Object c, Object d, Object e, Object f, long g, long h, long i, int j, Throwable k) { }
+    }
+
     static boolean ltrLanguage = true;
 
     /** Proxy that answers isLeftToRightOrientation and returns nested proxies for interfaces. */
@@ -179,6 +192,7 @@ public class Harness {
                 if (r == byte.class) return Byte.valueOf((byte) 0);
                 if (r == char.class) return Character.valueOf((char) 0);
                 if (r.isInterface()) return deepProxy(r);
+                if (r == de.audi.atip.log.LogChannel.class) return new QuietLog();
                 return null;
             }
         });
@@ -218,223 +232,342 @@ public class Harness {
         }
     }
 
+    static boolean popupPredicate(Object drawer, String name, int code) throws Exception {
+        Method m = PopupDrawerController.class.getDeclaredMethod(name, int.class);
+        m.setAccessible(true);
+        return ((Boolean) m.invoke(drawer, Integer.valueOf(code))).booleanValue();
+    }
+
+    static void setTerminal(AbstractWidget widget, Object terminal) throws Exception {
+        setField(widget, AbstractWidget.class, "terminal", terminal);
+        java.util.List children = widget.getChildren();
+        for (int i = 0; children != null && i < children.size(); i++) {
+            setTerminal((AbstractWidget) children.get(i), terminal);
+        }
+    }
+
+    /** A key event whose key code is the given one (constructor argument order is probed). */
+    static KeyEvent keyEvent(int code) {
+        int[][] tries = {{code, 0, 0}, {0, code, 0}, {0, 0, code}};
+        for (int i = 0; i < tries.length; i++) {
+            KeyEvent e = new KeyEvent(null, tries[i][0], tries[i][1], tries[i][2]);
+            if (e.getKeyCode() == code) {
+                return e;
+            }
+        }
+        throw new IllegalStateException("cannot build a key event");
+    }
+
+    static JoystickEvent joystickEvent(int direction) {
+        int[][] tries = {{direction, 0, 0, 0}, {0, direction, 0, 0}, {0, 0, direction, 0}, {0, 0, 0, direction}};
+        for (int i = 0; i < tries.length; i++) {
+            JoystickEvent e = new JoystickEvent(null, tries[i][0], 0L, tries[i][1], tries[i][2], tries[i][3]);
+            if (e.getDirection() == direction) {
+                return e;
+            }
+        }
+        throw new IllegalStateException("cannot build a joystick event");
+    }
+
+    /** Where the stock MirrorRendererHigh draws a point of the hint box, in screen x. */
+    static float hintScreenX(PartialPopupController popup, MirroredContainerController box, boolean ltr, float local) {
+        boolean mirrored = box.isMirrorEnabled() && (!box.isAutoDisableMirrorOnLTR() || !ltr);
+        float nodeX = mirrored ? box.getX() + box.getWidth() : box.getX();
+        return popup.getX() + nodeX + (mirrored ? -local : local);
+    }
+
+    static float[] applyProperties(PopupDrawerRendererHigh renderer, PlainNode node) throws Exception {
+        Method m = PopupDrawerRendererHigh.class.getDeclaredMethod("applyProperties", RedrawContextHigh.class);
+        m.setAccessible(true);
+        node.fake.tx = -12345f;
+        try {
+            m.invoke(renderer, new Object[] {null});
+        } catch (InvocationTargetException e) {
+            throw new IllegalStateException("applyProperties stopped: " + e.getCause(), e.getCause());
+        }
+        return new float[] {node.fake.tx, node.fake.ty};
+    }
+
     public static void main(String[] args) throws Exception {
         System.out.println("java " + System.getProperty("java.version"));
         // the widget classes fetch their log channels from this static at class-init time
         setField(null, AbstractWidget.class, "framework", deepProxy(de.audi.atip.base.IFrameworkAccess.class));
 
-        // ------------------------------------------------------------ scene graph
-        // each layer: main node -> "ltr" node -> content
-        PlainNode openMain = plain("optionDrawer.main", 800, 480);
-        PlainNode openLtr = plain("optionDrawer.ltr", 800, 480);
-        openMain.add(openLtr);
-        PlainNode closedMain = plain("optionDrawerClosed.main", 800, 480);
-        PlainNode closedLtr = plain("optionDrawerClosed.ltr", 800, 480);
-        closedMain.add(closedLtr);
-        PlainNode screensLtr = plain("screens.ltr", 800, 480);
-        PlainNode offscreenLtr = plain("menuTexture.ltr", 800, 480);
-        // on the unit the layer roots get the screen size from their viewport
-        openMain.setScreenSize(800, 480);
-        closedMain.setScreenSize(800, 480);
-        screensLtr.setScreenSize(800, 480);
-        offscreenLtr.setScreenSize(800, 480);
-        WrappedLayer openLayer = new WrappedLayer(null, "optionDrawer", openMain, openLtr, 800, 480, 30);
-        WrappedLayer closedLayer = new WrappedLayer(null, "optionDrawerClosed", closedMain, closedLtr, 800, 480, 20);
-
-        // open drawer: drawer node -> sliding container -> list panel -> glass + title
-        PlainNode drawerNode = plain("drawer", 0, 0);
-        openLtr.add(drawerNode);
-        PlainNode slide = plain("drawer.main", 100, 100);
-        drawerNode.add(slide);
-        PlainNode panel = plain("menu", 586, 325);
-        slide.add(panel);
-        panel.setPosition(179, 78, 0);
-        PlainNode glass = plain("menu.glass", 586, 325);
-        panel.add(glass);
-        TextNode title = text("menu.title", 200, 30);
-        panel.add(title);
-        title.setPosition(0, -48, 0);
-        // list rows live in an offscreen texture, outside every screen layer
-        TextNode row = text("menu.row.text", 200, 30);
-        offscreenLtr.add(row);
-        row.setPosition(12, 40, 0);
-
-        // closed hint icon (775..796) plus a text node in the same layer
-        PlainNode icon = plain("closed.icon", 21, 38);
-        closedLtr.add(icon);
-        icon.setPosition(775, 202, 0);
-        TextNode closedText = text("closed.text", 40, 20);
-        closedLtr.add(closedText);
-        closedText.setPosition(700, 202, 0);
-
-        // the screen itself: sensors view at 526..798, and some text
-        PlainNode sensors = plain("screen.sensorsView", 272, 440);
-        screensLtr.add(sensors);
-        sensors.setPosition(526, 0, 0);
-        TextNode mainText = text("screen.text", 150, 30);
-        screensLtr.add(mainText);
-        mainText.setPosition(50, 60, 0);
-
-        FakeNative[] panelChain = {panel.fake, slide.fake, drawerNode.fake, openLtr.fake, openMain.fake};
-        FakeNative[] iconChain = {icon.fake, closedLtr.fake, closedMain.fake};
-        FakeNative[] sensorsChain = {sensors.fake, screensLtr.fake};
-
-        // ------------------------------------------------------------ terminal / managers / drawer widgets
+        // ------------------------------------------------------------ terminal and drawer manager
         Object terminal = unsafeAllocate(HMITerminalImplMIB2High.class);
         EALManager manager = (EALManager) unsafeAllocate(EALManager.class);
         setField(terminal, HMITerminalImplMIB2High.class, "ealManager", manager);
         setField(terminal, HMITerminalImpl.class, "framework", deepProxy(de.audi.atip.base.IFrameworkAccess.class));
         setField(manager, EALManager.class, "terminal", terminal);
-        setField(manager, EALManager.class, "optionDrawerLayer", openLayer);
-        setField(manager, EALManager.class, "optionDrawerClosedLayer", closedLayer);
-
-        Object menuRenderer = unsafeAllocate(MenuRendererHigh.class);
-        setField(menuRenderer, CompositeRendererHigh.class, "node", panel);
-        Object menu = unsafeAllocate(MenuController.class);
-        setField(menu, MenuController.class, "renderer", menuRenderer);
-        Object drawerMain = unsafeAllocate(ContainerController.class);
-        ArrayList<Object> mainChildren = new ArrayList<Object>();
-        mainChildren.add(menu);
-        setField(drawerMain, AbstractWidgetController.class, "children", mainChildren);
-        Object drawer = unsafeAllocate(DrawerController.class);
-        setField(drawer, DrawerController.class, "main", drawerMain);
-
         Object dfm = unsafeAllocate(DrawerFocusManager.class);
         setField(dfm, DrawerFocusManager.class, "terminal", terminal);
         setField(dfm, DrawerFocusManager.class, "state", Integer.valueOf(16));
-        setField(dfm, DrawerFocusManager.class, "optionDrawer", drawer);
+        setField(terminal, HMITerminalImpl.class, "drawerFocusManager", dfm);
         Object otherDfm = unsafeAllocate(DrawerFocusManager.class);
         setField(otherDfm, DrawerFocusManager.class, "terminal", terminal);
-
+        setField(otherDfm, DrawerFocusManager.class, "state", Integer.valueOf(16));
         Class<?>[] setScreenTypes = {de.audi.atip.hmi.view.IScreenData.class, Screen.class};
 
-        System.out.println("1. stock state before any parking screen");
-        check("patch inactive", !LeftDrawer.isActive());
-        check("list panel spans 179..765", screenX(0, panelChain) == 179f && screenX(586, panelChain) == 765f);
-        check("hint icon spans 775..796", screenX(0, iconChain) == 775f && screenX(21, iconChain) == 796f);
-        check("sensors view spans 526..798", screenX(0, sensorsChain) == 526f && screenX(272, sensorsChain) == 798f);
+        // ------------------------------------------------------------ the sensors popup, as the stock screen file builds it
+        IconController drawerShadow = new IconController();
+        drawerShadow.setBounds(-100, -90, 100, 100);
+        MenuController menu = new MenuController();
+        menu.setBounds(0, 0, 485, 325);
+        LabelController title = new LabelController();
+        title.setBounds(0, -48, 485, 48);
+        PopupDrawerController drawer = new PopupDrawerController();
+        PopupDrawerRendererHigh drawerRenderer = new PopupDrawerRendererHigh(drawer);
+        drawer.setRenderer(drawerRenderer);
+        drawer.setBounds(21, 90, 400, 600);
+        drawer.setHideTransformation(500.0f, 0.0f, 1.0f, 1.0f, 0.0f);
+        drawer.setHideTransformationCenter(500.0f, 240.0f, 0.3f);
+        drawer.add(drawerShadow);
+        drawer.add(menu);
+        drawer.add(title);
 
-        System.out.println("2. stock keys on a non-parking screen (through the patched wrappers)");
-        check("right softkey (11) is the option key", predicate(dfm, "isKeyCodeForOptionDrawer", 11));
-        check("left softkey (9) is not the option key", !predicate(dfm, "isKeyCodeForOptionDrawer", 9));
-        check("left softkey (9) is the selection key", predicate(dfm, "isKeyCodeForSelectionDrawer", 9));
-        check("push right (4) is the option direction", predicate(dfm, "isOptionDrawerDirection", 4));
-        check("push left (8) is the selection direction", predicate(dfm, "isSelectionDrawerDirection", 8));
+        IconController background = new IconController();
+        background.setBounds(11, 0, 272, 440);
+        IconController divider = new IconController();
+        divider.setBounds(11, 0, 0, 0);
+        MirroredContainerController dividerBox = new MirroredContainerController();
+        dividerBox.setBounds(0, 0, 304, 480);
+        dividerBox.add(divider);
 
-        System.out.println("3. a non-parking screen does nothing");
+        IconController tabPressed = new IconController();
+        tabPressed.setBounds(0, 30, 21, 38);
+        IconController tab = new IconController();
+        tab.setBounds(0, 30, 21, 38);
+        ContainerController tabHolder = new ContainerController();
+        tabHolder.setBounds(-13, -20, 100, 100);
+        tabHolder.add(tabPressed);
+        tabHolder.add(tab);
+        MirroredContainerController hintBox = new MirroredContainerController();
+        hintBox.setBounds(0, 0, 304, 480);
+        hintBox.add(tabHolder);
+
+        PartialPopupController popup = new PartialPopupController(2100008);
+        popup.setBounds(515, 0, 287, 480);
+        popup.add(drawer, -1);
+        popup.add(background);
+        popup.add(dividerBox);
+        popup.add(hintBox);
+        setTerminal(popup, terminal);
+
+        PlainNode drawerNode = plain("popupDrawer", 400, 600);
+        drawerNode.setScreenSize(800, 480);
+        setField(drawerRenderer, CompositeRendererHigh.class, "node", drawerNode);
+
+        boolean stockMirror = hintBox.isMirrorEnabled();
+        boolean stockAuto = hintBox.isAutoDisableMirrorOnLTR();
+        Method initializeWidget = PopupDrawerController.class.getDeclaredMethod("initializeWidget");
+        initializeWidget.setAccessible(true);
+        Method destroyWidget = PopupDrawerController.class.getDeclaredMethod("destroyWidget");
+        destroyWidget.setAccessible(true);
+
+        System.out.println("1. stock layout, no parking screen");
+        check("patch inactive", !LeftDrawer.isActive() && !LeftDrawer.isLeft());
+        check("hint tab spans 502..523 (on the popup's left border)",
+                hintScreenX(popup, hintBox, true, -13) == 502f && hintScreenX(popup, hintBox, true, 8) == 523f);
+        float[] stockPos = applyProperties(drawerRenderer, drawerNode);
+        float stockX = stockPos[0];
+        float stockY = stockPos[1];
+        System.out.println("        (stock drawer node at x=" + stockX + " y=" + stockY + " in this state)");
+        check("stock renderer placed the drawer", stockX != -12345f && stockY == 90f);
+
+        System.out.println("2. stock keys (through the patched wrappers)");
+        check("screen: right softkey (11) is the option key", predicate(dfm, "isKeyCodeForOptionDrawer", 11));
+        check("screen: left softkey (9) is the selection key", predicate(dfm, "isKeyCodeForSelectionDrawer", 9));
+        check("screen: push right (4) is the option direction", predicate(dfm, "isOptionDrawerDirection", 4));
+        check("screen: push left (8) is the selection direction", predicate(dfm, "isSelectionDrawerDirection", 8));
+        check("popup: right softkey (11) is the option key", popupPredicate(drawer, "isOptionDrawerKey", 11));
+        check("popup: left softkey (9) is not the option key", !popupPredicate(drawer, "isOptionDrawerKey", 9));
+        check("popup: left softkey (9) is the selection key", popupPredicate(drawer, "isSelectionDrawerKey", 9));
+        check("popup: push right (4) is the option direction", drawer.isOptionDrawerDirection(4) && !drawer.isOptionDrawerDirection(8));
+        check("popup: push left (8) is the selection direction", drawer.isSelectionDrawerDirection(8) && !drawer.isSelectionDrawerDirection(4));
+
+        System.out.println("3. the popup appears over a non-parking screen: everything stays stock");
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
-        check("still inactive", !LeftDrawer.isActive());
-        check("list panel still at 179..765", screenX(0, panelChain) == 179f);
+        initializeWidget.invoke(drawer);
+        check("still inactive", !LeftDrawer.isActive() && !LeftDrawer.isLeft());
+        check("hint tab still 502..523", hintScreenX(popup, hintBox, true, -13) == 502f && hintScreenX(popup, hintBox, true, 8) == 523f);
+        check("drawer still at its stock place", applyProperties(drawerRenderer, drawerNode)[0] == stockX);
+        check("popup keys still stock", popupPredicate(drawer, "isOptionDrawerKey", 11) && drawer.isOptionDrawerDirection(4));
 
-        System.out.println("4. parking camera screen (2100001) via the patched setScreen wrapper");
+        System.out.println("4. parking camera screen (2100001) with the popup alive");
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
-        check("patch active", LeftDrawer.isActive());
-        check("closed-icon layer mirrored", closedLtr.fake.sx == -1f && closedLtr.fake.tx == 800f
-                && !closedLayer.isLayoutDirectionLeftToRight());
-        check("open-drawer layer mirrored", LeftDrawer.isOpenDrawerMirrored() && openLtr.fake.sx == -1f && openLtr.fake.tx == 800f);
-        check("hint icon now spans 4..25 from the left edge", screenX(21, iconChain) == 4f && screenX(0, iconChain) == 25f);
-        check("list panel now spans 35..621", screenX(0, panelChain) == 35f && screenX(586, panelChain) == 621f);
+        check("patch active, popup on the left", LeftDrawer.isActive() && LeftDrawer.isLeft());
+        float tabA = hintScreenX(popup, hintBox, true, 8);
+        float tabB = hintScreenX(popup, hintBox, true, -13);
+        System.out.println("        (hint tab now spans " + tabA + ".." + tabB + ")");
+        check("hint tab spans 0..21 at the left edge", tabA == 0f && tabB == 21f);
+        check("hint tab is turned around (its popup-side end is now at the screen edge)", tabA < tabB);
+        check("hint tab keeps its height on screen (box y unchanged)", hintBox.getY() == 0 && tabHolder.getY() == -20 && tab.getY() == 30);
+        check("the divider's box is not touched", dividerBox.getX() == 0 && dividerBox.isMirrorEnabled() == stockMirror
+                && dividerBox.isAutoDisableMirrorOnLTR() == stockAuto);
+        check("the popup itself is not moved", popup.getX() == 515 && popup.getWidth() == 287 && background.getX() == 11);
 
-        System.out.println("5. the inside of the list keeps its stock, left-to-right layout");
-        check("panel's own left edge is still its left edge on screen (x=0 -> 35, x=586 -> 621)",
-                screenX(0, panelChain) < screenX(586, panelChain));
-        check("a row inset of 12 px is 12 px from the panel's left edge (47), as in stock (191 = 179 + 12)",
-                screenX(12, panelChain) == 47f);
-        check("title text inside the panel is not flipped (no mirror-writing, no double flip)",
-                title.fake.sx == 1f && title.fake.tx == 0f);
-        check("glass background inside the panel is not flipped", glass.fake.sx == 1f && glass.fake.tx == 0f);
-        check("row text in the offscreen texture is untouched", row.fake.sx == 1f && row.fake.tx == 12f);
-        check("text in the closed-icon layer is flipped back in place so it reads normally",
-                closedText.fake.sx == -1f && closedText.fake.tx == 740f);
+        System.out.println("5. the open list: same size, mirrored place");
+        float[] leftPos = applyProperties(drawerRenderer, drawerNode);
+        System.out.println("        (drawer node now at x=" + leftPos[0] + ")");
+        check("drawer node at 800 - stock x - list width", leftPos[0] == 800f - stockX - 485f);
+        check("drawer y unchanged", leftPos[1] == stockY);
+        check("list is as far from the left edge as it was from the right edge",
+                leftPos[0] + 0f == 800f - (stockX + 485f));
+        check("list and title keep their size and place inside the drawer",
+                menu.getX() == 0 && menu.getWidth() == 485 && menu.getHeight() == 325 && title.getX() == 0 && title.getWidth() == 485
+                        && drawer.getX() == 21 && drawer.getWidth() == 400);
+        check("drawer node is not scaled or flipped", drawerNode.fake.sx == drawerNode.fake.sy && drawerNode.fake.sx > 0f);
+        // the shown list on the unit: x + slide = 301 (photo: list against the right edge, 301..786)
+        float shown = 800f - 301f - 485f;
+        check("with the list shown at 301..786 in stock, it is shown at 14..499 here, clear of the popup at 515",
+                shown == 14f && shown + 485f == 499f && shown + 485f < popup.getX());
 
-        System.out.println("6. the screen itself is untouched");
-        check("sensors view still spans 526..798", screenX(0, sensorsChain) == 526f && screenX(272, sensorsChain) == 798f);
-        check("sensors view node not flipped", sensors.fake.sx == 1f && sensors.fake.tx == 526f);
-        check("screen layer not mirrored", screensLtr.fake.sx == 1f && screensLtr.fake.tx == 0f);
-        check("text on the screen untouched", mainText.fake.sx == 1f && mainText.fake.tx == 50f);
-
-        System.out.println("7. slide animation comes from the left");
-        slide.setPosition(500, 0, 0); // the stock 'hidden' offset of the drawer's main container
-        check("hidden list sits off the left edge (35 - 500 .. 621 - 500)", screenX(0, panelChain) == -465f && screenX(586, panelChain) == 121f);
-        slide.setPosition(250, 0, 0);
-        check("half way it is half way in from the left", screenX(0, panelChain) == -215f);
-        slide.setPosition(0, 0, 0);
-        check("fully open it is back at 35..621", screenX(0, panelChain) == 35f && screenX(586, panelChain) == 621f);
-
-        System.out.println("8. keys while the parking screen is shown");
-        check("left softkey (9) is the option key", predicate(dfm, "isKeyCodeForOptionDrawer", 9));
-        check("right softkey (11) is not the option key", !predicate(dfm, "isKeyCodeForOptionDrawer", 11));
-        check("right softkey (11) is not the selection key", !predicate(dfm, "isKeyCodeForSelectionDrawer", 11));
-        check("left softkey (9) is not the selection key", !predicate(dfm, "isKeyCodeForSelectionDrawer", 9));
-        check("push left (8) is the option direction", predicate(dfm, "isOptionDrawerDirection", 8));
-        check("push right (4) is not the option direction", !predicate(dfm, "isOptionDrawerDirection", 4));
-        check("push right (4) does nothing while the drawer is closed", !predicate(dfm, "isSelectionDrawerDirection", 4));
-        check("push left (8) is not the selection direction", !predicate(dfm, "isSelectionDrawerDirection", 8));
+        System.out.println("6. keys while the popup is on the left");
+        check("popup: left softkey (9) is the option key", popupPredicate(drawer, "isOptionDrawerKey", 9));
+        check("popup: right softkey (11) is not the option key", !popupPredicate(drawer, "isOptionDrawerKey", 11));
+        check("popup: no softkey is the selection key", !popupPredicate(drawer, "isSelectionDrawerKey", 9) && !popupPredicate(drawer, "isSelectionDrawerKey", 11));
+        check("popup: right softkey is no drawer key at all", !popupPredicate(drawer, "isDrawerKey", 11));
+        check("popup: push left (8) opens", drawer.isOptionDrawerDirection(8) && !drawer.isOptionDrawerDirection(4));
+        check("popup: push right (4) only closes an open list", drawer.isSelectionDrawerDirection(4) && !drawer.isSelectionDrawerDirection(8)
+                && popupPredicate(drawer, "isDrawerDirection", 4));
+        check("screen: no softkey opens a screen drawer", !predicate(dfm, "isKeyCodeForOptionDrawer", 11) && !predicate(dfm, "isKeyCodeForOptionDrawer", 9)
+                && !predicate(dfm, "isKeyCodeForSelectionDrawer", 9) && !predicate(dfm, "isKeyCodeForSelectionDrawer", 11));
+        check("screen: no rotary push opens a screen drawer", !predicate(dfm, "isOptionDrawerDirection", 4) && !predicate(dfm, "isOptionDrawerDirection", 8)
+                && !predicate(dfm, "isSelectionDrawerDirection", 4) && !predicate(dfm, "isSelectionDrawerDirection", 8));
         setField(dfm, DrawerFocusManager.class, "state", Integer.valueOf(8));
-        check("push right (4) closes the drawer while it is open", predicate(dfm, "isSelectionDrawerDirection", 4));
+        check("screen: with a screen drawer open the stock keys still close it", predicate(dfm, "isKeyCodeForOptionDrawer", 11)
+                && predicate(dfm, "isSelectionDrawerDirection", 8));
         setField(dfm, DrawerFocusManager.class, "state", Integer.valueOf(16));
-        check("another display's focus manager keeps stock keys", predicate(otherDfm, "isKeyCodeForOptionDrawer", 11)
-                && !predicate(otherDfm, "isKeyCodeForOptionDrawer", 9));
+        check("another display's drawer manager keeps stock keys", predicate(otherDfm, "isKeyCodeForOptionDrawer", 11)
+                && predicate(otherDfm, "isOptionDrawerDirection", 4));
 
-        System.out.println("9. another display changing screens does not disturb the left layout");
-        LeftDrawer.onScreen(otherDfm, terminal, screen(1234));
-        check("still active and mirrored", LeftDrawer.isActive() && LeftDrawer.isOpenDrawerMirrored());
+        System.out.println("7. the real key handler of the popup drawer");
+        drawer.setOnScreen(false); // as the stock popup does when it is shown
+        check("list starts closed", !drawer.isOnScreen());
+        KeyEvent right = keyEvent(11);
+        press(drawer, right);
+        check("right softkey: not consumed, list stays closed", !right.isConsumed() && !drawer.isOnScreen());
+        JoystickEvent east = joystickEvent(4);
+        move(drawer, east);
+        check("push right: not consumed, list stays closed", !east.isConsumed() && !drawer.isOnScreen());
+        KeyEvent left = keyEvent(9);
+        press(drawer, left);
+        check("left softkey: opens the list", drawer.isOnScreen());
+        KeyEvent rightWhileOpen = keyEvent(11);
+        press(drawer, rightWhileOpen);
+        check("right softkey with the list open: stays open", drawer.isOnScreen());
+        press(drawer, keyEvent(9));
+        check("left softkey again: closes the list", !drawer.isOnScreen());
+        move(drawer, joystickEvent(8));
+        check("push left: opens the list", drawer.isOnScreen());
+        move(drawer, joystickEvent(4));
+        check("push right with the list open: closes it", !drawer.isOnScreen());
+        move(drawer, joystickEvent(8));
+        move(drawer, joystickEvent(8));
+        check("push left twice: opens, then closes", !drawer.isOnScreen());
 
-        System.out.println("10. the drawer rebuilds its list panel while the parking screen is shown");
-        PlainNode panel2 = plain("menu#2", 586, 325);
-        slide.add(panel2);
-        panel2.setPosition(179, 78, 0);
-        setField(menuRenderer, CompositeRendererHigh.class, "node", panel2);
-        PlainNode glass2 = plain("menu#2.glass", 586, 325);
-        panel2.add(glass2); // attaching anything below the open-drawer layer makes the patch look again
-        FakeNative[] panel2Chain = {panel2.fake, slide.fake, drawerNode.fake, openLtr.fake, openMain.fake};
-        check("new panel spans 35..621 with stock layout inside", screenX(0, panel2Chain) == 35f && screenX(586, panel2Chain) == 621f);
-        check("old panel node is no longer flipped", panel.fake.sx == 1f && panel.fake.tx == 179f);
-
-        System.out.println("11. list panel not there yet: the list is never shown mirror-written");
-        setField(menuRenderer, CompositeRendererHigh.class, "node", null);
-        callStock(dfm, "requestDrawerState", new Class<?>[] {int.class}, new Object[] {Integer.valueOf(8)});
-        check("open-drawer layer falls back to the stock side", !LeftDrawer.isOpenDrawerMirrored()
-                && openLtr.fake.sx == 1f && openLtr.fake.tx == 0f);
-        check("panel node not flipped either", panel2.fake.sx == 1f && panel2.fake.tx == 179f);
-        check("hint icon stays on the left", screenX(21, iconChain) == 4f);
-        setField(menuRenderer, CompositeRendererHigh.class, "node", panel2);
-        callStock(dfm, "requestDrawerState", new Class<?>[] {int.class}, new Object[] {Integer.valueOf(8)});
-        check("once the panel exists, a drawer request moves the list to the left again",
-                LeftDrawer.isOpenDrawerMirrored() && screenX(0, panel2Chain) == 35f && screenX(586, panel2Chain) == 621f);
-
-        System.out.println("12. the other parking views");
-        check("2100000, 2100002, 2100037 count as parking", LeftDrawer.isParkingScreen(2100000)
-                && LeftDrawer.isParkingScreen(2100002) && LeftDrawer.isParkingScreen(2100037));
-        check("2100030 (seat popup) does not", !LeftDrawer.isParkingScreen(2100030));
-
-        System.out.println("13. leaving the parking screen restores everything");
+        System.out.println("8. leaving the parking screen restores everything");
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
-        check("patch inactive", !LeftDrawer.isActive() && !LeftDrawer.isOpenDrawerMirrored());
-        check("open-drawer layer restored", openLtr.fake.sx == 1f && openLtr.fake.tx == 0f);
-        check("closed-icon layer restored", closedLtr.fake.sx == 1f && closedLtr.fake.tx == 0f && closedLayer.isLayoutDirectionLeftToRight());
-        check("list panel back at 179..765", screenX(0, panel2Chain) == 179f && screenX(586, panel2Chain) == 765f);
-        check("hint icon back at 775..796", screenX(0, iconChain) == 775f && screenX(21, iconChain) == 796f);
-        check("closed-layer text restored", closedText.fake.sx == 1f && closedText.fake.tx == 700f);
-        check("right softkey (11) is the option key again", predicate(dfm, "isKeyCodeForOptionDrawer", 11));
-        check("left softkey (9) is the selection key again", predicate(dfm, "isKeyCodeForSelectionDrawer", 9));
+        check("patch inactive", !LeftDrawer.isActive() && !LeftDrawer.isLeft());
+        check("hint box back to its stock bounds and flags", hintBox.getX() == 0 && hintBox.getY() == 0 && hintBox.getWidth() == 304
+                && hintBox.getHeight() == 480 && hintBox.isMirrorEnabled() == stockMirror && hintBox.isAutoDisableMirrorOnLTR() == stockAuto);
+        check("hint tab back at 502..523", hintScreenX(popup, hintBox, true, -13) == 502f && hintScreenX(popup, hintBox, true, 8) == 523f);
+        check("drawer back at its stock place", applyProperties(drawerRenderer, drawerNode)[0] == stockX);
+        check("keys back to stock", popupPredicate(drawer, "isOptionDrawerKey", 11) && !popupPredicate(drawer, "isOptionDrawerKey", 9)
+                && drawer.isOptionDrawerDirection(4) && predicate(dfm, "isKeyCodeForOptionDrawer", 11));
 
-        System.out.println("14. right-to-left language: the stock layout is left alone");
+        System.out.println("9. back on a parking screen, then the popup goes away");
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("on the left again", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 0f);
+        destroyWidget.invoke(drawer);
+        check("popup gone: hint box restored", hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror
+                && hintBox.isAutoDisableMirrorOnLTR() == stockAuto);
+        check("popup gone: the screen's own drawer keys are stock again", predicate(dfm, "isKeyCodeForOptionDrawer", 11)
+                && predicate(dfm, "isSelectionDrawerDirection", 8));
+        check("still on the parking screen, nothing on the left", LeftDrawer.isActive() && !LeftDrawer.isLeft());
+
+        System.out.println("10. the popup appears after the parking screen is already shown");
+        initializeWidget.invoke(drawer);
+        check("on the left", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 0f && hintScreenX(popup, hintBox, true, -13) == 21f);
+        check("drawer mirrored", applyProperties(drawerRenderer, drawerNode)[0] == 800f - stockX - 485f);
+
+        System.out.println("11. every parking screen, and only those");
+        int[] parking = {2100000, 2100001, 2100002, 2100037};
+        for (int i = 0; i < parking.length; i++) {
+            callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1)});
+            callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(parking[i])});
+            check("screen " + parking[i] + " puts the popup's list on the left", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 0f);
+        }
+        int[] others = {2100008, 2100003, 2100036, 2099999, 2199999, 0};
+        for (int i = 0; i < others.length; i++) {
+            callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(others[i])});
+            check("screen " + others[i] + " leaves it stock", !LeftDrawer.isActive() && hintBox.getX() == 0);
+        }
+
+        System.out.println("12. a screen change on another display does not switch it off");
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        callStock(otherDfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("still on the left", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 0f);
+
+        System.out.println("13. right-to-left language: stock handles it, the patch stays out");
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
         ltrLanguage = false;
-        LeftDrawer.onScreen(dfm, terminal, screen(2100001));
-        check("patch stays inactive", !LeftDrawer.isActive());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("inactive", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isAutoDisableMirrorOnLTR() == stockAuto);
         ltrLanguage = true;
 
-        System.out.println("15. stock horizontal flip still works");
-        icon.setHorizontalFlip(true);
-        check("explicitly flipped icon: scale -1, x + width", icon.fake.sx == -1f && icon.fake.tx == 796f && icon.isHorizontallyFlipped());
-        icon.setHorizontalFlip(false);
-        check("and back", icon.fake.sx == 1f && icon.fake.tx == 775f && !icon.isHorizontallyFlipped());
+        System.out.println("14. a helper that fails never breaks the stock classes");
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("garbage arguments are ignored", safe(new Runnable() {
+            public void run() {
+                LeftDrawer.onScreen(null, null, null);
+                LeftDrawer.popupCreated("not a widget");
+                LeftDrawer.popupDestroyed(null);
+                LeftDrawer.placeDrawer(null, null);
+                LeftDrawer.placeDrawer("x", "y");
+                LeftDrawer.popupKey(null, 0, 9, true);
+                LeftDrawer.key(null, 0, 9, 16, true);
+            }
+        }));
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("clean at the end", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror);
 
         System.out.println();
         System.out.println(checks + " checks, " + failures + " failed");
         if (failures != 0) {
             System.exit(1);
+        }
+    }
+
+    /** The stock handler may stop where it reaches into parts of the HMI that are not running here. */
+    static void press(PopupDrawerController drawer, KeyEvent event) {
+        try {
+            drawer.keyPressed(event);
+        } catch (Throwable t) {
+            System.out.println("        (stock handler stopped without a running HMI: " + shorten(t) + ")");
+        }
+    }
+
+    static void move(PopupDrawerController drawer, JoystickEvent event) {
+        try {
+            drawer.keyMoved(event);
+        } catch (Throwable t) {
+            System.out.println("        (stock handler stopped without a running HMI: " + shorten(t) + ")");
+        }
+    }
+
+    static String shorten(Throwable t) {
+        String why = String.valueOf(t);
+        return why.length() > 80 ? why.substring(0, 80) + "..." : why;
+    }
+
+    static boolean safe(Runnable r) {
+        try {
+            r.run();
+            return true;
+        } catch (Throwable t) {
+            System.out.println("        threw " + t);
+            return false;
         }
     }
 }

@@ -2,6 +2,16 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.2
+
+The first try on a car showed that v0.1.1 moved the wrong list. The list and the red hint tab seen on the camera view belong to the parking-sensor popup, which has an options drawer of its own; v0.1.1 moved the screen's option drawer instead. This release moves the popup's.
+
+- Hint tab: now at the left screen edge (it stayed on the popup's border before).
+- Options list: opens against the left edge at its stock size and ends left of the sensor view (v0.1.1 opened a different, wider list there).
+- Right softkey and rotary pushed right no longer open anything (they opened the stock list with mirror-written rows).
+- Only while a parking view is the current screen; the popup over other screens is as stock.
+- This layout has passed its desktop test and has not been tried on a car yet.
+
 ## v0.1.1
 
 - Fixed: the installer looked for the unit's `lsd.jxe` in the wrong folder, never found it, and therefore always skipped the left-side options list ("lsd.jxe on this unit is not the one the jar was built from"). It now reads `/ifs/lsd.jxe`, where the unit keeps it, and says what it found when the check fails.

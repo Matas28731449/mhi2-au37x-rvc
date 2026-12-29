@@ -3,56 +3,62 @@ package rvcmod.leftdrawer;
 import java.util.List;
 
 import de.audi.atip.hmi.view.Screen;
-import de.audi.tghu.hmi.evo.IDrawerFocusManagerEvo;
 import de.esolutions.hmi.widgets.audi.base.AbstractWidget;
-import de.esolutions.hmi.widgets.audi.base.eal.AbstractWrappedNode3DText;
 import de.esolutions.hmi.widgets.audi.base.eal.EALManager;
 import de.esolutions.hmi.widgets.audi.base.eal.HMITerminalEAL;
-import de.esolutions.hmi.widgets.audi.base.eal.IWrappedLayer;
 import de.esolutions.hmi.widgets.audi.base.eal.IWrappedNode3D;
-import de.esolutions.hmi.widgets.audi.base.eal.IWrappedTexture;
-import de.esolutions.hmi.widgets.audi.base.eal.TextureDescription;
-import de.esolutions.hmi.widgets.audi.base.eal.WrappedNode3D;
-import de.esolutions.hmi.widgets.audi.base.eal.WrappedNode3DImage;
 import de.esolutions.hmi.widgets.audi.evo.high.widgets.CompositeRendererHigh;
-import de.esolutions.hmi.widgets.audi.evo.widgets.DrawerController;
+import de.esolutions.hmi.widgets.audi.evo.high.widgets.MirroredContainerController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.ContainerController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.IconController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.PartialPopupController;
+import de.esolutions.hmi.widgets.audi.evo.widgets.PopupDrawerController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.menu.MenuController;
 
 /**
- * Puts the option drawer (the options list and its closed "hint" icon) on the
- * left side of the screen while one of the parking views is shown, and nowhere
- * else. Nothing on the screen itself (camera picture, sensors view) is touched.
+ * Puts the options list of the parking sensors popup, and the small "hint"
+ * tab that shows where it opens, on the left edge of the screen while one of
+ * the parking views is shown, and nowhere else.
  *
- * How it works
- * ------------
- * The HMI draws the open drawer and its closed icon on two render layers of
- * their own. Each layer can be mirrored; that is how the stock HMI moves the
- * drawer to the left for right-to-left languages. While a parking view is the
- * current screen this class
+ * What is on the screen
+ * ---------------------
+ * When the car reverses the HMI shows two things: the parking view (camera
+ * picture) as the screen, and on top of it the sensors popup, a 287 px wide
+ * strip at the right edge with the car and the sensor segments. The options
+ * list ("End system", volumes, ...) and its hint tab belong to that popup, not
+ * to the screen: the popup has a drawer of its own (PopupDrawerController). In
+ * the stock layout the tab sits on the popup's left border and the list opens
+ * over the popup, against the right edge of the screen.
  *
- *  - mirrors the closed-icon layer, so the hint icon sits at the left edge;
- *  - mirrors the open-drawer layer, so the list slides in from the left, and
- *    mirrors the list panel itself back around its own box. The two mirrors
- *    cancel inside the panel: rows, text, scrollbar and background look
- *    exactly as stock (text left-aligned), only the panel is on the left;
- *  - remaps the keys that open the drawer.
+ * What this class changes while a parking view is the current screen
+ * ------------------------------------------------------------------
+ *  - The list keeps its size and its inside (rows, text, drop-downs) and is
+ *    only placed at the mirrored position, against the left edge, with the
+ *    slide animation mirrored as well. This is the placement the stock
+ *    renderer itself uses for right-to-left languages.
+ *  - The hint tab is moved to the left edge and turned around, by switching
+ *    on the mirroring its stock container already has for right-to-left
+ *    languages.
+ *  - Left softkey / rotary pushed left open and close the list. The right
+ *    softkey is bound to nothing; pushing the rotary right only closes an
+ *    open list. The screen's own option drawer is not reachable with the
+ *    drawer keys while the popup is there (in the stock layout the popup
+ *    takes the right softkey before the screen sees it, so that drawer was
+ *    not reachable there either).
  *
- * The list rows are drawn into an offscreen texture that the panel shows, so
- * they cannot be un-mirrored one by one; the panel has to be un-mirrored as a
- * whole. For that reason the open-drawer layer is only mirrored once the
- * panel's node has been found. If it cannot be found the list simply opens on
- * the right as stock, never mirror-written.
+ * The sensors popup itself and the camera picture are not touched.
  *
- * It is called from thin wrappers patched into two stock classes:
- * DrawerFocusManager (screen changes, drawer changes, softkeys, rotary pushes)
- * and WrappedNode3D (the per-node horizontal flip).
+ * It is called from thin wrappers patched into three stock classes:
+ * DrawerFocusManager (screen changes and the screen's drawer keys),
+ * PopupDrawerController (the popup drawer's keys and lifetime) and
+ * PopupDrawerRendererHigh (where the open list is placed).
  *
  * Runs on the unit's J9 CDC/Foundation 1.1 VM: no generics, no string
  * concatenation, no class literals, no boxing.
  */
 public final class LeftDrawer {
 
-    /** Selector values passed by the DrawerFocusManager wrappers. */
+    /** Selector values passed by the key wrappers. */
     public static final int OPTION_KEY = 0;
     public static final int SELECTION_KEY = 1;
     public static final int OPTION_DIRECTION = 2;
@@ -63,32 +69,29 @@ public final class LeftDrawer {
     private static final int JOYSTICK_WEST = 8;
     private static final int DRAWERS_CLOSED = 16;
 
-    /** Full-screen parking views; all four share the parking options list. */
+    /** Full-screen parking views. */
     private static final int SCREEN_PARKING_PLA = 2100000;
     private static final int SCREEN_PARKING_CAMERA = 2100001;
     private static final int SCREEN_PARKING_TRAILER = 2100002;
     private static final int SCREEN_PARKING_SENSORS = 2100037;
 
-    private static final int MAX_DEPTH = 64;
-
-    private static final int NOWHERE = 0;
-    /** In a mirrored drawer layer, outside the un-mirrored list panel. */
-    private static final int MIRRORED = 1;
-    /** Inside the list panel, where the two mirrors cancel. */
-    private static final int IN_PANEL = 2;
-
-    /** True while a parking view is shown on the owning display. */
+    /** True while a parking view is the current screen (left-to-right languages only). */
     private static volatile boolean active;
     /** The DrawerFocusManager of the display that shows the parking view. */
     private static Object focusManager;
-    private static IWrappedNode3D openNode;
-    private static IWrappedNode3D closedNode;
-    private static IWrappedLayer closedLayer;
-    /** Node of the list panel (the option drawer's menu); null until found. */
-    private static IWrappedNode3D panel;
-    /** True while the open-drawer layer is mirrored; only ever true with a panel. */
-    private static boolean openMirrored;
-    private static boolean syncing;
+    /** The popup drawer that is alive right now, or null. */
+    private static PopupDrawerController drawer;
+
+    /** The hint tab's container while it is moved to the left, with what it was before. */
+    private static MirroredContainerController hint;
+    private static int hintX;
+    private static int hintY;
+    private static int hintWidth;
+    private static int hintHeight;
+    private static boolean hintMirror;
+    private static boolean hintAutoDisable;
+    /** True once the popup of the current drawer has been searched for its hint tab. */
+    private static boolean hintSearched;
 
     private LeftDrawer() {
     }
@@ -97,30 +100,31 @@ public final class LeftDrawer {
         return active;
     }
 
-    public static boolean isOpenDrawerMirrored() {
-        return openMirrored;
+    /** True while the popup's list and tab are being shown on the left. */
+    public static boolean isLeft() {
+        return active && drawer != null;
     }
 
     // ------------------------------------------------------------------ screen changes
 
-    /**
-     * Called before DrawerFocusManager.setScreen runs. Switches the left
-     * layout on when the new screen is a parking view and off for any other
-     * screen.
-     */
+    /** Called before DrawerFocusManager.setScreen runs. */
     public static void onScreen(Object manager, Object terminal, Object screen) {
         try {
             if (wanted(terminal, screen)) {
-                EALManager eal = ((HMITerminalEAL) terminal).getEALManager();
-                activate(manager, eal.getOptionDrawerNode(), eal.getOptionDrawerClosedLayer());
+                focusManager = manager;
+                active = true;
             } else if (manager == focusManager) {
-                deactivate();
-            }
-        } catch (Throwable t) {
-            try {
-                deactivate();
-            } catch (Throwable t2) {
                 active = false;
+                focusManager = null;
+            }
+            update();
+        } catch (Throwable t) {
+            active = false;
+            focusManager = null;
+            try {
+                restoreHint();
+            } catch (Throwable t2) {
+                hint = null;
             }
         }
     }
@@ -133,7 +137,7 @@ public final class LeftDrawer {
             return false;
         }
         EALManager eal = ((HMITerminalEAL) terminal).getEALManager();
-        // Right-to-left languages already have the drawer on the left.
+        // Right-to-left languages already have the popup and its list on the left.
         return eal != null && eal.isLTR();
     }
 
@@ -142,296 +146,234 @@ public final class LeftDrawer {
                 || id == SCREEN_PARKING_PLA || id == SCREEN_PARKING_TRAILER;
     }
 
-    /** Switches the left layout on for the given focus manager. Safe to repeat. */
-    public static void activate(Object manager, IWrappedNode3D open, IWrappedLayer closed) {
-        if (open == null || closed == null) {
-            deactivate();
+    // ------------------------------------------------------------------ popup drawer lifetime
+
+    /** Called after PopupDrawerController.initializeWidget. */
+    public static void popupCreated(Object widget) {
+        if (!(widget instanceof PopupDrawerController)) {
             return;
         }
-        if (active && (manager != focusManager || open != openNode || closed != closedLayer)) {
-            deactivate();
+        if (widget != drawer) {
+            restoreHint();
+            drawer = (PopupDrawerController) widget;
+            hintSearched = false;
         }
-        focusManager = manager;
-        openNode = open;
-        closedLayer = closed;
-        closedNode = closed.getNode();
-        active = true;
-        closed.setLayoutDirectionLeftToRight(false);
-        refresh(closedNode, 0);
-        sync();
+        update();
     }
 
-    /** Restores everything. Safe to call when nothing is switched on. */
-    public static void deactivate() {
-        IWrappedNode3D open = openNode;
-        IWrappedLayer closed = closedLayer;
-        IWrappedNode3D closedRoot = closedNode;
-        IWrappedNode3D oldPanel = panel;
-        boolean wasMirrored = openMirrored;
-        active = false;
-        focusManager = null;
-        openNode = null;
-        closedLayer = null;
-        closedNode = null;
-        panel = null;
-        openMirrored = false;
-        if (open != null) {
-            try {
-                if (wasMirrored) {
-                    mirror(open, false);
-                }
-                refresh(open, 0);
-                refresh(oldPanel, 0);
-            } catch (Throwable t) {
-                // keep going: the other layer must still be restored
+    /** Called before PopupDrawerController.destroyWidget. */
+    public static void popupDestroyed(Object widget) {
+        if (widget != drawer) {
+            return;
+        }
+        restoreHint();
+        drawer = null;
+        hintSearched = false;
+    }
+
+    /** Brings the hint tab in line with the current state. Cheap when nothing changed. */
+    private static void update() {
+        if (active && drawer != null) {
+            if (hint == null && !hintSearched) {
+                hintSearched = true;
+                moveHint();
             }
-        }
-        if (closed != null) {
-            closed.setLayoutDirectionLeftToRight(true);
-            refresh(closedRoot, 0);
+        } else {
+            restoreHint();
+            hintSearched = false;
         }
     }
 
-    // ------------------------------------------------------------------ list panel
+    // ------------------------------------------------------------------ hint tab
 
-    /** Called by the DrawerFocusManager wrappers whenever the drawer may change. */
-    public static void drawerChange(Object manager) {
-        if (!active || manager != focusManager) {
+    /**
+     * The popup holds the tab's icons in a plain container inside a "mirrored
+     * container". Mirrored, that container draws a child at
+     * (its x + its width - child x), turned around. It is moved so that the
+     * tab's right end lands on screen x = 0: the tab then covers 0..(its width)
+     * and points into the screen.
+     */
+    private static void moveHint() {
+        AbstractWidget popup = drawer.getParent();
+        if (!(popup instanceof PartialPopupController)) {
             return;
         }
-        try {
-            sync();
-        } catch (Throwable t) {
-            // cosmetic only
+        List children = popup.getChildren();
+        if (children == null) {
+            return;
+        }
+        for (int i = 0; i < children.size(); i++) {
+            Object child = children.get(i);
+            if (!(child instanceof MirroredContainerController)) {
+                continue;
+            }
+            MirroredContainerController box = (MirroredContainerController) child;
+            if (box.isMirrorEnabled() && !box.isAutoDisableMirrorOnLTR()) {
+                continue; // already mirrored in this language: not the layout this was made for
+            }
+            int right = tabRightEnd(box);
+            if (right == Integer.MIN_VALUE) {
+                continue;
+            }
+            hintX = box.getX();
+            hintY = box.getY();
+            hintWidth = box.getWidth();
+            hintHeight = box.getHeight();
+            hintMirror = box.isMirrorEnabled();
+            hintAutoDisable = box.isAutoDisableMirrorOnLTR();
+            hint = box;
+            box.setBounds(right - popup.getX() - hintWidth, hintY, hintWidth, hintHeight);
+            box.setAutoDisableMirrorOnLTR(false);
+            box.setMirrorEnabled(true);
+            repaint(box);
+            return;
         }
     }
 
     /**
-     * Looks up the list panel's node again and brings the open-drawer layer in
-     * line with it: mirrored exactly when a panel is known.
+     * Right end, in the box's own coordinates, of the icons in the box's
+     * icon-only container; Integer.MIN_VALUE if the box is not the hint tab's.
      */
-    private static void sync() {
-        if (!active || syncing) {
+    private static int tabRightEnd(MirroredContainerController box) {
+        List children = box.getChildren();
+        if (children == null || children.size() != 1) {
+            return Integer.MIN_VALUE;
+        }
+        Object only = children.get(0);
+        if (!(only instanceof ContainerController) || only instanceof PopupDrawerController) {
+            return Integer.MIN_VALUE;
+        }
+        ContainerController holder = (ContainerController) only;
+        List icons = holder.getChildren();
+        if (icons == null || icons.size() == 0) {
+            return Integer.MIN_VALUE;
+        }
+        int right = Integer.MIN_VALUE;
+        for (int i = 0; i < icons.size(); i++) {
+            Object icon = icons.get(i);
+            if (!(icon instanceof IconController)) {
+                return Integer.MIN_VALUE;
+            }
+            IconController image = (IconController) icon;
+            if (image.getWidth() <= 0) {
+                return Integer.MIN_VALUE;
+            }
+            int end = holder.getX() + image.getX() + image.getWidth();
+            if (end > right) {
+                right = end;
+            }
+        }
+        return right;
+    }
+
+    private static void restoreHint() {
+        MirroredContainerController box = hint;
+        if (box == null) {
             return;
         }
-        syncing = true;
+        hint = null;
+        box.setBounds(hintX, hintY, hintWidth, hintHeight);
+        box.setMirrorEnabled(hintMirror);
+        box.setAutoDisableMirrorOnLTR(hintAutoDisable);
+        repaint(box);
+    }
+
+    private static void repaint(AbstractWidget widget) {
         try {
-            IWrappedNode3D found = null;
-            try {
-                found = findPanel();
-            } catch (Throwable t) {
-                found = null;
-            }
-            IWrappedNode3D old = panel;
-            boolean mirrorNow = found != null;
-            if (found == old && mirrorNow == openMirrored) {
-                return;
-            }
-            panel = found;
-            if (mirrorNow != openMirrored) {
-                openMirrored = mirrorNow;
-                mirror(openNode, mirrorNow);
-            }
-            refresh(openNode, 0);
-            if (old != found) {
-                refresh(old, 0);
-                refresh(found, 0);
-            }
-        } finally {
-            syncing = false;
+            widget.setCompositesDirty(true);
+            widget.triggerRepaint();
+        } catch (Throwable t) {
+            // drawn with the next repaint anyway
         }
     }
 
-    /** focus manager -> option drawer -> its main container -> its menu -> the menu's node. */
-    private static IWrappedNode3D findPanel() {
-        Object manager = focusManager;
-        if (!(manager instanceof IDrawerFocusManagerEvo)) {
-            return null;
+    // ------------------------------------------------------------------ open list
+
+    /**
+     * Called after PopupDrawerRendererHigh.applyProperties has placed the
+     * drawer's node at (x + slide, y). Places it at the mirrored position
+     * instead (the stock renderer does the same for right-to-left languages):
+     * the list ends up as far from the left edge as it was from the right
+     * edge, and slides in from the left. Size and scale are not changed.
+     */
+    public static void placeDrawer(Object renderer, Object controller) {
+        if (!active) {
+            return;
         }
-        Object drawer = ((IDrawerFocusManagerEvo) manager).getOptionDrawer();
-        if (!(drawer instanceof DrawerController)) {
-            return null;
+        if (!(controller instanceof PopupDrawerController) || !(renderer instanceof CompositeRendererHigh)) {
+            return;
         }
-        Object main = ((DrawerController) drawer).getDrawerMain();
-        MenuController menu = findMenu(main, 0);
-        if (menu == null) {
-            return null;
+        if (drawer == null) {
+            popupCreated(controller);
         }
-        Object renderer = menu.getRenderer();
-        if (!(renderer instanceof CompositeRendererHigh)) {
-            return null;
+        if (controller != drawer) {
+            return;
         }
+        update();
         IWrappedNode3D node = ((CompositeRendererHigh) renderer).getNode();
-        if (node == null || node.getWidth() <= 0.0f || !isBelow(node, openNode)) {
-            return null;
+        if (node == null) {
+            return;
         }
-        return node;
+        ContainerController box = (ContainerController) controller;
+        float x = (float) box.getX() + box.getTransX();
+        float y = (float) box.getY() + box.getTransY();
+        int screenWidth = node.getScreenWidth();
+        if (screenWidth <= 0) {
+            return;
+        }
+        // The list covers [x + s*left, x + s*(left + width)] on screen, s being
+        // the drawer's current scale (1 once it is open). Mirrored about the
+        // middle of the screen, with the inside left as it is, that is a node
+        // at screenWidth - x - s*(2*left + width).
+        AbstractWidget menu = menuOf(box);
+        float left = menu == null ? 0.0f : (float) menu.getX();
+        float width = menu == null ? (float) box.getWidth() : (float) menu.getWidth();
+        float scale = box.getScaling();
+        node.setPosition((float) screenWidth - x - scale * (2.0f * left + width), y, 0.0f);
     }
 
-    private static MenuController findMenu(Object widget, int depth) {
-        if (widget instanceof MenuController) {
-            return (MenuController) widget;
-        }
-        if (depth > 3 || !(widget instanceof AbstractWidget)) {
-            return null;
-        }
-        List children = ((AbstractWidget) widget).getChildren();
+    private static AbstractWidget menuOf(ContainerController box) {
+        List children = box.getChildren();
         if (children == null) {
             return null;
         }
         for (int i = 0; i < children.size(); i++) {
-            MenuController menu = findMenu(children.get(i), depth + 1);
-            if (menu != null) {
-                return menu;
+            Object child = children.get(i);
+            if (child instanceof MenuController) {
+                return (AbstractWidget) child;
             }
         }
         return null;
     }
 
-    private static boolean isBelow(IWrappedNode3D node, IWrappedNode3D ancestor) {
-        if (ancestor == null) {
-            return false;
-        }
-        IWrappedNode3D current = node.getParent();
-        for (int i = 0; current != null && i < MAX_DEPTH; i++) {
-            if (current == ancestor) {
-                return true;
-            }
-            current = current.getParent();
-        }
-        return false;
-    }
-
-    // ------------------------------------------------------------------ node transforms
-
-    /** Same transform the stock WrappedLayer applies for right-to-left layouts. */
-    private static void mirror(IWrappedNode3D node, boolean mirrored) {
-        if (mirrored) {
-            node.setScale(-1.0f, 1.0f, 1.0f);
-            node.setPosition((float) node.getScreenWidth(), 0.0f, 0.0f);
-        } else {
-            node.setScale(1.0f, 1.0f, 1.0f);
-            node.setPosition(0.0f, 0.0f, 0.0f);
-        }
-    }
-
-    /** Makes every node below (and including) the given one recompute its flip. */
-    private static void refresh(Object object, int depth) {
-        if (depth > MAX_DEPTH || !(object instanceof WrappedNode3D)) {
-            return;
-        }
-        WrappedNode3D node = (WrappedNode3D) object;
-        node.ldRefresh();
-        List children = node.getWrappedChildren();
-        if (children == null) {
-            return;
-        }
-        for (int i = 0; i < children.size(); i++) {
-            refresh(children.get(i), depth + 1);
-        }
-    }
-
-    /**
-     * Replaces WrappedNode3D.isHorizontallyFlipped; returns the stock value
-     * unless the node needs one extra flip:
-     *
-     *  - the list panel itself, while the open-drawer layer is mirrored;
-     *  - text, and images marked "do not flip", that sit in a mirrored drawer
-     *    layer outside the list panel (the closed hint icon's layer), exactly
-     *    as the stock HMI does for right-to-left languages.
-     *
-     * Nodes inside the list panel get nothing extra: the two mirrors above
-     * them already cancel.
-     */
-    public static boolean flip(Object node, boolean flipped, boolean shouldFlipBack, boolean isLtr) {
-        if (!active) {
-            return flipped;
-        }
-        try {
-            if (node == panel) {
-                return openMirrored ? !flipped : flipped;
-            }
-            if (shouldFlipBack && isLtr && wantsFlipBack(node) && locate((IWrappedNode3D) node) == MIRRORED) {
-                return !flipped;
-            }
-        } catch (Throwable t) {
-            // fall through to the stock value
-        }
-        return flipped;
-    }
-
-    private static boolean wantsFlipBack(Object node) {
-        if (node instanceof AbstractWrappedNode3DText) {
-            return true;
-        }
-        if (node instanceof WrappedNode3DImage) {
-            IWrappedTexture texture = ((WrappedNode3DImage) node).getTexture();
-            if (texture == null) {
-                return false;
-            }
-            TextureDescription description = texture.getDescription();
-            return description != null && description.preventRTLFlip();
-        }
-        return false;
-    }
-
-    private static int locate(IWrappedNode3D node) {
-        IWrappedNode3D open = openNode;
-        IWrappedNode3D closed = closedNode;
-        IWrappedNode3D list = panel;
-        IWrappedNode3D current = node;
-        for (int i = 0; current != null && i < MAX_DEPTH; i++) {
-            if (current == closed) {
-                return MIRRORED;
-            }
-            if (current == open) {
-                return openMirrored ? MIRRORED : NOWHERE;
-            }
-            if (list != null && current == list && openMirrored) {
-                return IN_PANEL;
-            }
-            current = current.getParent();
-        }
-        return NOWHERE;
-    }
-
-    /**
-     * Called after WrappedNode3D.setParent. New drawer content may bring a new
-     * list panel, and a subtree laid out before it was attached has to
-     * recompute its flips.
-     */
-    public static void attached(Object node) {
-        if (!active) {
-            return;
-        }
-        try {
-            if (!(node instanceof IWrappedNode3D)) {
-                return;
-            }
-            IWrappedNode3D attachedNode = (IWrappedNode3D) node;
-            if (isBelow(attachedNode, openNode)) {
-                sync();
-                refresh(node, 0);
-            } else if (isBelow(attachedNode, closedNode)) {
-                refresh(node, 0);
-            }
-        } catch (Throwable t) {
-            // cosmetic only
-        }
-    }
-
     // ------------------------------------------------------------------ keys
 
     /**
-     * Replaces the four key predicates of DrawerFocusManager while a parking
-     * view is shown on the owning display; returns the stock answer otherwise.
-     *
-     * Left softkey toggles the option drawer, the right softkey is bound to
-     * nothing. Pushing the rotary left toggles the drawer; pushing it right
-     * only closes an open drawer and never opens anything.
+     * Replaces the four key predicates of DrawerFocusManager. While the popup's
+     * list is on the left and the screen's own drawers are closed, none of the
+     * drawer keys opens a screen drawer; the popup alone answers them. With a
+     * screen drawer open the stock answers are kept, so it can be closed.
      */
     public static boolean key(Object manager, int what, int code, int state, boolean stock) {
-        if (!active || manager != focusManager) {
+        if (!active || manager != focusManager || drawer == null || state != DRAWERS_CLOSED) {
+            return stock;
+        }
+        return false;
+    }
+
+    /**
+     * Replaces the four key predicates of PopupDrawerController while a parking
+     * view is shown: left softkey and rotary-left open and close the list, the
+     * right softkey does nothing, rotary-right only closes an open list.
+     */
+    public static boolean popupKey(Object widget, int what, int code, boolean stock) {
+        if (!active) {
+            return stock;
+        }
+        if (drawer == null) {
+            popupCreated(widget);
+        }
+        if (widget != drawer) {
             return stock;
         }
         if (what == OPTION_KEY) {
@@ -444,7 +386,7 @@ public final class LeftDrawer {
             return code == JOYSTICK_WEST;
         }
         if (what == SELECTION_DIRECTION) {
-            return code == JOYSTICK_EAST && state != DRAWERS_CLOSED;
+            return code == JOYSTICK_EAST;
         }
         return stock;
     }
