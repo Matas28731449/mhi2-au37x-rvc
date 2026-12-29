@@ -205,7 +205,7 @@ The patched classes are `DrawerFocusManager` (screen changes, softkeys, rotary p
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` makes [the workflow](.github/workflows/release.yml) publish a release with the install and uninstall archives and `SHA256SUMS`; the notes are that tag's section of [CHANGELOG.md](CHANGELOG.md). Every other push builds the same archives as a workflow artifact. The workflow cannot rebuild the jar, because that needs the unit's HMI code, so it packages the committed one after checking its contents.
+Releases are always tagged `v<major>.<minor>.<patch>`, for example `v0.1.0`. Pushing such a tag makes [the workflow](.github/workflows/release.yml) publish a release with the install and uninstall archives and `SHA256SUMS`; the notes are that tag's section of [CHANGELOG.md](CHANGELOG.md). Every other push builds the same archives as a workflow artifact. The workflow cannot rebuild the jar, because that needs the unit's HMI code, so it packages the committed one after checking its contents.
 
 ```bash
 sh tools/package.sh v0.0.0
