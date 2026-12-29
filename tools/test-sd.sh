@@ -36,7 +36,7 @@ IMAGES=$LSD/images/HMIEarlyAppsEvoHighScale
 KZBS=$LSD/kzbs/HMISystemEvoHighScale
 DM=$T/net/mmx/mnt/system/etc/eso/production/displaymanager.json
 JAR=$LSD/jars/rvc_left_drawer.jar
-STATE=$APP/root/improved-rvc
+OLD_STATE=$APP/root/improved-rvc     # what releases up to v0.1.5 left on the unit
 STUB=$WORK/stub
 OUT=$WORK/out.txt
 RC=0
@@ -99,10 +99,9 @@ scenarios() {
     said "DONE. Now reboot the unit."
     all_modified "install"
     same "$REPO/left-drawer/rvc_left_drawer.jar" "$JAR" "jar not installed"
-    missing "$STATE/backup" "stock files should not be backed up"
-    exists "$STATE/VERSION" "no VERSION on the unit"
+    missing "$APP/root" "the installer left something of its own on the unit"
     exists "$CARD/mod/gem/keep.txt" "M.I.B.'s own mod files were touched"
-    exists "$CARD/mod/improved-rvc/last_run.log" "no log copy on the card"
+    exists "$CARD/mod/fullscreen-rvc/last_run.log" "no log copy on the card"
     exists "$LSD/jars/other_mod.jar" "another mod's jar was touched"
     no_leftovers "install"
     grep -q -- "-uw $APP" "$WORK/mount.log" && grep -q -- "-ur $APP" "$WORK/mount.log" && ok || fail "partitions not remounted"
@@ -115,7 +114,7 @@ scenarios() {
     echo " 3 uninstall package puts everything back"
     card "$UNINSTALL_ZIP"; run
     rc_is 0 "uninstall"; said "rvc_left_drawer.jar: removed"; said "images: 15 put back"; said "Uninstalled."
-    all_stock "uninstall"; missing "$JAR" "jar still there"; missing "$STATE" "state folder still there"
+    all_stock "uninstall"; missing "$JAR" "jar still there"; missing "$APP/root" "something left on the unit"
     exists "$LSD/jars/other_mod.jar" "another mod's jar was removed"; no_leftovers "uninstall"
 
     echo " 4 uninstall when nothing is installed"
@@ -139,71 +138,91 @@ scenarios() {
     echo "MHI2_US_AUG22_K3346" > "$T/net/rcc/mnt/efs-persist/SWDL/CachedTrain.txt"
     run
     rc_is 1 "other firmware"; said "only for MHI2_ER_AU37x_P5089"; said "NOT DONE"
-    all_stock "other firmware"; missing "$JAR" "jar installed on other firmware"; missing "$STATE" "state folder made"
+    all_stock "other firmware"; missing "$JAR" "jar installed on other firmware"; missing "$APP/root" "something written on other firmware"
 
-    echo " 7 different HMI code: camera part only"
+    echo " 7 different HMI code: nothing is installed"
     fresh_unit; card "$INSTALL_ZIP"; echo "changed" >> "$LSD_JXE"
     run
-    rc_is 0 "different lsd.jxe"; said "Left-side options list: skipped"; said "Installed, except"
-    said "not the one the jar was built from"; said "!!   expected "
-    all_modified "different lsd.jxe"; missing "$JAR" "jar installed on different HMI code"
+    rc_is 1 "different lsd.jxe"; said "not the one the jar was built from"; said "!!   expected "; said "Nothing was changed"; said "NOT DONE"
+    all_stock "different lsd.jxe"; missing "$JAR" "jar installed on different HMI code"; no_leftovers "different lsd.jxe"
 
-    echo " 7b HMI code not where it is expected: camera part only, and it says so"
+    echo " 7b HMI code not where it is expected: nothing is installed, and it says so"
     fresh_unit; card "$INSTALL_ZIP"; rm "$LSD_JXE"
     run
-    rc_is 0 "missing lsd.jxe"; said "ifs/lsd.jxe not found"; said "Left-side options list: skipped"
-    all_modified "missing lsd.jxe"; missing "$JAR" "jar installed without checking the HMI code"
+    rc_is 1 "missing lsd.jxe"; said "ifs/lsd.jxe not found"; said "Nothing was changed"
+    all_stock "missing lsd.jxe"; missing "$JAR" "jar installed without checking the HMI code"
 
     echo " 7c a same-named file in the jars' parent folder is not taken for the HMI code"
     fresh_unit; card "$INSTALL_ZIP"; cp "$LSD_JXE" "$LSD/lsd.jxe"; echo "changed" >> "$LSD_JXE"
     run
-    rc_is 0 "decoy lsd.jxe"; said "Left-side options list: skipped"; missing "$JAR" "jar installed from a decoy check"
+    rc_is 1 "decoy lsd.jxe"; all_stock "decoy lsd.jxe"; missing "$JAR" "jar installed from a decoy check"
+
+    echo " 7d a camera file missing on the unit: nothing is installed"
+    fresh_unit; card "$INSTALL_ZIP"; rm "$IMAGES/2100003.png"
+    run
+    rc_is 1 "camera file missing"; said "not on this unit where expected"; missing "$JAR" "jar installed although the camera part cannot be"
+    same "$MOD/_originals/displaymanager.json" "$DM" "displaymanager.json written although the install stopped"
+
+    echo " 7e a unit without a jars folder: the folder is made and everything is installed"
+    fresh_unit; rm -rf "$LSD/jars"; card "$INSTALL_ZIP"
+    run
+    rc_is 0 "no jars folder"; said "Installed."; all_modified "no jars folder"
+    same "$REPO/left-drawer/rvc_left_drawer.jar" "$JAR" "jar not installed into a new jars folder"
+    card "$UNINSTALL_ZIP"; run
+    rc_is 0 "uninstall, jars folder was new"; all_stock "uninstall, jars folder was new"; missing "$JAR" "jar still there"
 
     echo " 8 a file damaged on the card: nothing is written"
-    fresh_unit; card "$INSTALL_ZIP"; echo "x" >> "$CARD/mod/improved-rvc/fullscreen/kzbs/OPS_AU370.kzb"
+    fresh_unit; card "$INSTALL_ZIP"; echo "x" >> "$CARD/mod/fullscreen-rvc/fullscreen/kzbs/OPS_AU370.kzb"
     run
     rc_is 1 "damaged card"; said "damaged on the card: fullscreen/kzbs/OPS_AU370.kzb"
     all_stock "damaged card"; missing "$JAR" "jar installed from a damaged card"
-    fresh_unit; card "$INSTALL_ZIP"; rm "$CARD/mod/improved-rvc/left-drawer/rvc_left_drawer.jar"
+    fresh_unit; card "$INSTALL_ZIP"; rm "$CARD/mod/fullscreen-rvc/left-drawer/rvc_left_drawer.jar"
     run
     rc_is 1 "file missing on card"; all_stock "file missing on card"
+    fresh_unit; card "$INSTALL_ZIP"; card "$UNINSTALL_ZIP"; echo "x" >> "$CARD/mod/fullscreen-rvc/stock/images/2100002.png"
+    cp "$MOD"/modification/*.png "$IMAGES/"
+    run
+    rc_is 1 "damaged stock file on card"; said "damaged on the card: stock/images/2100002.png"
+    same "$MOD/modification/2100002.png" "$IMAGES/2100002.png" "uninstall wrote from a damaged card"
 
     echo " 9 same-size files are told apart (stock and modified .kzb are equal in size)"
     fresh_unit; card "$INSTALL_ZIP"; run
     differ "$MOD/_originals/OPS_AU370.kzb" "$KZBS/OPS_AU370.kzb" "kzb was skipped as 'already in place'"
 
-    echo "10 the unit's own, non-stock file is saved and comes back"
-    fresh_unit; card "$INSTALL_ZIP"; echo "# my own tweak" >> "$DM"; cp "$DM" "$WORK/own.json"
+    echo "10 a camera file something else had changed is replaced, and the uninstall ends at stock"
+    fresh_unit; card "$INSTALL_ZIP"; echo "# another tweak" >> "$DM"
     run
-    rc_is 0 "install over own file"; said "saved for the uninstall"
-    same "$WORK/own.json" "$STATE/backup/displaymanager.json" "own file not saved"
-    run; same "$WORK/own.json" "$STATE/backup/displaymanager.json" "saved file overwritten by a second install"
+    rc_is 0 "install over a changed file"; said "displaymanager.json: 1 written, 0 already in place"
+    all_modified "install over a changed file"; missing "$APP/root" "something saved on the unit"
     card "$UNINSTALL_ZIP"; run
-    rc_is 0 "uninstall to own file"; same "$WORK/own.json" "$DM" "own file not put back"
+    rc_is 0 "uninstall after a changed file"; all_stock "uninstall after a changed file"
 
-    echo "11 camera mod already installed by hand: uninstall still ends at stock"
+    echo "11 camera mod already installed by hand (upstream's displaymanager.json): uninstall still ends at stock"
     fresh_unit; cp "$MOD"/modification/*.png "$IMAGES/"; cp "$MOD"/modification/*.kzb "$KZBS/"
-    cp "$MOD/modification/displaymanager.json" "$DM"
+    sed -e 's/"x": 12,/"x": 0,/' -e 's/"w": 696,/"w": 720,/' "$MOD/modification/displaymanager.json" > "$DM"
+    differ "$MOD/modification/displaymanager.json" "$DM" "the stand-in for upstream's file equals this mod's"
     card "$INSTALL_ZIP"; run
-    rc_is 0 "install over manual mod"; said "images: 0 written, 15 already in place"; missing "$STATE/backup" "modified files saved as if stock"
+    rc_is 0 "install over manual mod"; said "images: 0 written, 15 already in place"; said "displaymanager.json: 1 written"
+    all_modified "install over manual mod"
     card "$UNINSTALL_ZIP"; run
     all_stock "uninstall after manual mod"
 
-    echo "11b upgrade from an earlier release: its displaymanager.json is replaced, not saved as the unit's own"
-    fresh_unit; cp "$MOD"/modification/*.png "$IMAGES/"; cp "$MOD"/modification/*.kzb "$KZBS/"
-    cp "$REPO/sd/earlier/displaymanager.json" "$DM"
-    differ "$REPO/sd/earlier/displaymanager.json" "$MOD/modification/displaymanager.json" "earlier file equals the current one"
-    card "$INSTALL_ZIP"; run
-    rc_is 0 "upgrade"; said "displaymanager.json: 1 written, 0 already in place"; said "images: 0 written, 15 already in place"
-    all_modified "upgrade"; missing "$STATE/backup" "earlier release's file saved as if it were the unit's own"
+    echo "12 upgrade from a release up to v0.1.5: the note it kept on the unit is removed"
+    fresh_unit; card "$INSTALL_ZIP"; mkdir -p "$OLD_STATE"; echo "v0.1.5 (2026-12-29)" > "$OLD_STATE/VERSION"
+    run
+    rc_is 0 "upgrade"; all_modified "upgrade"; missing "$OLD_STATE" "the old note is still on the unit"
+    mkdir -p "$OLD_STATE"; echo "v0.1.5" > "$OLD_STATE/VERSION"; card "$UNINSTALL_ZIP"; run
+    rc_is 0 "uninstall after upgrade"; all_stock "uninstall after upgrade"; missing "$OLD_STATE" "the old note is still on the unit after the uninstall"
+    fresh_unit; card "$INSTALL_ZIP"; mkdir -p "$OLD_STATE/backup"; echo "saved by v0.1.x" > "$OLD_STATE/backup/displaymanager.json"
+    run
+    rc_is 0 "upgrade with saved files"; said "left there"; exists "$OLD_STATE/backup/displaymanager.json" "files an earlier release saved were deleted"
     card "$UNINSTALL_ZIP"; run
-    rc_is 0 "uninstall after upgrade"; all_stock "uninstall after upgrade"
+    rc_is 0 "uninstall with saved files"; said "left there"; all_stock "uninstall with saved files"
+    exists "$OLD_STATE/backup/displaymanager.json" "files an earlier release saved were deleted by the uninstall"
 
-    echo "12 option files"
-    fresh_unit; card "$INSTALL_ZIP"; : > "$CARD/mod/improved-rvc/SKIP_LEFT_DRAWER"; run
-    rc_is 0 "SKIP_LEFT_DRAWER"; all_modified "SKIP_LEFT_DRAWER"; missing "$JAR" "jar installed despite SKIP_LEFT_DRAWER"
-    fresh_unit; card "$INSTALL_ZIP"; : > "$CARD/mod/improved-rvc/SKIP_FULLSCREEN"; run
-    rc_is 0 "SKIP_FULLSCREEN"; all_stock "SKIP_FULLSCREEN"; exists "$JAR" "jar missing with SKIP_FULLSCREEN"
+    echo "12b the old option files do nothing any more"
+    fresh_unit; card "$INSTALL_ZIP"; : > "$CARD/mod/fullscreen-rvc/SKIP_LEFT_DRAWER"; : > "$CARD/mod/fullscreen-rvc/SKIP_FULLSCREEN"; run
+    rc_is 0 "old option files"; all_modified "old option files"; exists "$JAR" "jar missing although option files are gone"
 
     echo "13 no cksum on the unit: M.I.B.'s sha1sum from the card is used"
     fresh_unit; card "$INSTALL_ZIP"
@@ -231,12 +250,31 @@ scenarios() {
     rc_is 0 "install copied over uninstall"; said "Installed."; all_modified "install copied over uninstall"
     card "$UNINSTALL_ZIP"; run
     rc_is 0 "uninstall copied over install"; said "Uninstalled."; all_stock "uninstall copied over install"
-    rm "$CARD/mod/improved-rvc/MODE"; run
+    rm "$CARD/mod/fullscreen-rvc/MODE"; run
     rc_is 1 "MODE missing"; said "MODE on the card is missing"; all_stock "MODE missing"
 
+    echo "15b each package works alone on the card, and holds only what its script needs"
+    fresh_unit; card "$INSTALL_ZIP"
+    missing "$CARD/mod/fullscreen-rvc/stock" "the install package carries the stock files"
+    missing "$CARD/mod/fullscreen-rvc/uninstall.sh" "the install package carries the uninstaller"
+    run; rc_is 0 "install package alone"; all_modified "install package alone"
+    rm -rf "$CARD/mod/fullscreen-rvc" "$CARD/mod/command.sh" "$CARD/mod/custom.sh"; card "$UNINSTALL_ZIP"
+    missing "$CARD/mod/fullscreen-rvc/fullscreen" "the uninstall package carries the modified files"
+    missing "$CARD/mod/fullscreen-rvc/left-drawer" "the uninstall package carries the jar"
+    missing "$CARD/mod/fullscreen-rvc/install.sh" "the uninstall package carries the installer"
+    run; rc_is 0 "uninstall package alone"; said "Uninstalled."; all_stock "uninstall package alone"; missing "$JAR" "jar still there"
+
+    echo "15c MODE and the rest of the card from different packages: nothing is written"
+    fresh_unit; card "$INSTALL_ZIP"; echo uninstall > "$CARD/mod/fullscreen-rvc/MODE"; run
+    rc_is 1 "install package with MODE uninstall"; said "uninstall.sh is missing on the card"; all_stock "install package with MODE uninstall"
+    fresh_unit; card "$UNINSTALL_ZIP"; card "$INSTALL_ZIP"; echo uninstall > "$CARD/mod/fullscreen-rvc/MODE"
+    cp "$MOD"/modification/*.png "$IMAGES/"; run
+    rc_is 1 "both scripts on the card, MODE changed by hand"; said "damaged on the card: MODE"; said "Nothing was changed"
+    same "$MOD/modification/2100002.png" "$IMAGES/2100002.png" "uninstall ran against the install package's file list"
+
     echo "16 command.sh alone on the card"
-    fresh_unit; card "$INSTALL_ZIP"; rm -rf "$CARD/mod/improved-rvc"; run
-    rc_is 1 "payload missing"; said "improved-rvc folder was not found"
+    fresh_unit; card "$INSTALL_ZIP"; rm -rf "$CARD/mod/fullscreen-rvc"; run
+    rc_is 1 "payload missing"; said "fullscreen-rvc folder was not found"
 }
 
 for SHELL_UT in "${@:-sh}"; do

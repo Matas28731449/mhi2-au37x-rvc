@@ -2,12 +2,10 @@
 #
 # uninstall.sh - removes both parts. Run by custom.sh from the M.I.B. SD card
 # when the package's MODE file says "uninstall":
-#     sh uninstall.sh /path/to/mod/improved-rvc
+#     sh uninstall.sh /path/to/mod/fullscreen-rvc
 #
 #   1. removes the left-drawer jar
-#   2. puts back the camera files: the unit's own copy where the installer
-#      saved one, otherwise the stock P5089 file from the card
-#   3. removes what the installer kept on the unit
+#   2. puts back the stock P5089 camera files from the card
 #
 # Safe to run when nothing, or only one part, is installed.
 
@@ -31,17 +29,15 @@ if ! verify_payload; then
 fi
 say "package on the card: ok"
 
-# Stock files from the card only go onto the firmware they came from. Files
-# the installer saved from this very unit go back in any case.
+# Stock files from the card only go onto the firmware they came from.
 check_firmware
 if [ "$FIRMWARE" != "ok" ]; then
-    say "!! Not $TRAIN_WANTED: only files saved from this unit are put back."
+    say "!! Not $TRAIN_WANTED: the jar is removed, the camera files are left alone."
 fi
 
 # ---------------------------------------------------------------- writes
 make_writable
-mkdir -p "$STATE" 2>/dev/null
-if ! can_write "$STATE"; then
+if ! can_write "$LSD"; then
     say "!! /mnt/app could not be made writable. Nothing was changed."
     exit 1
 fi
@@ -64,25 +60,21 @@ else
     say "$JAR: was not installed"
 fi
 
-# restore_group LABEL STOCK DEST BACKUP FILE...
+# restore_group LABEL STOCK DEST FILE...
 restore_group() {
-    label=$1; stock=$2; dest=$3; bak=$4
-    shift 4
+    label=$1; stock=$2; dest=$3
+    shift 3
     restored=0; kept=0; left=0
     for f in "$@"; do
-        if [ -f "$bak/$f" ]; then
-            from=$bak/$f
-        elif [ "$FIRMWARE" = "ok" ] && [ -f "$dest/$f" ]; then
-            from=$stock/$f
-        else
+        if [ "$FIRMWARE" != "ok" ] || [ ! -f "$dest/$f" ]; then
             left=$((left + 1))
             continue
         fi
-        if same_file "$from" "$dest/$f"; then
+        if same_file "$stock/$f" "$dest/$f"; then
             kept=$((kept + 1))
             continue
         fi
-        if ! put_file "$from" "$dest/$f" 644; then
+        if ! put_file "$stock/$f" "$dest/$f" 644; then
             say "!! could not put back $f"
             return 1
         fi
@@ -94,14 +86,12 @@ restore_group() {
 }
 
 # displaymanager.json first: it switches the camera picture back.
-restore_group "displaymanager.json" "$P/stock" "$DM_DIR" "$BACKUP" $DM_FILES \
-    && restore_group "images" "$P/stock/images" "$IMAGES" "$BACKUP/images" $IMAGE_FILES \
-    && restore_group "kzbs" "$P/stock/kzbs" "$KZBS" "$BACKUP/kzbs" $KZB_FILES \
+restore_group "displaymanager.json" "$P/stock" "$DM_DIR" $DM_FILES \
+    && restore_group "images" "$P/stock/images" "$IMAGES" $IMAGE_FILES \
+    && restore_group "kzbs" "$P/stock/kzbs" "$KZBS" $KZB_FILES \
     || FAILED=1
 
-if [ "$FAILED" = 0 ]; then
-    rm -rf "$STATE" 2>/dev/null
-fi
+[ "$FAILED" = 0 ] && drop_old_state
 make_readonly
 
 if [ "$FAILED" != 0 ]; then

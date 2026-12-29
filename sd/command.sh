@@ -13,7 +13,7 @@ HERE=${0%/*}
 
 if [ ! -f "$HERE/custom.sh" ]; then
     echo "!! custom.sh is missing from the mod folder of the SD card."
-    echo "!! Copy command.sh, custom.sh and the improved-rvc folder into /mod/."
+    echo "!! Copy command.sh, custom.sh and the fullscreen-rvc folder into /mod/."
     exit 1
 fi
 

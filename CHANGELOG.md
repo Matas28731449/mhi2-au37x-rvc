@@ -2,6 +2,21 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.6
+
+Slimmer SD card package; nothing changes on screen. The reworked installer has passed desktop tests only.
+
+- The folder on the card is `mod/fullscreen-rvc` instead of `mod/improved-rvc`. Delete the old one from the card.
+- The option files `SKIP_LEFT_DRAWER` and `SKIP_FULLSCREEN` are gone: the package installs as one set.
+- The installer no longer saves a camera file that something else had changed, and the package no longer carries the `earlier` folder that this needed. The uninstall always puts the stock P5089 files back.
+- The two archives no longer hold the same files: the install archive has the modified files and the jar, the uninstall archive the stock files. Each is about half the size it was.
+- The install is all or nothing. If the unit's HMI code is not the one the jar was built from, nothing is installed; before, the camera part was installed alone.
+- A unit without a `jars` folder gets one made, instead of the jar being skipped.
+- `CONTRIBUTING.md` and `.github/CODEOWNERS` are removed.
+- The picture taken from the upstream mod is removed from the README.
+- README: the manual install over SSH, the build steps and the description of the patch's internals are removed; the camera section now gives the figures for the larger picture.
+- Nothing of the installer's own is kept on the unit any more. The note of the installed version that releases up to v0.1.5 left in `/mnt/app/root/improved-rvc` is removed by the next install or uninstall.
+
 ## v0.1.5
 
 - With the tab at the left edge, its corner overlapped the top-left corner of the open list by about 5 px; in the stock layout the two only touch. The list is now shifted 6 px to the right while a parking view is shown (27–512 px instead of 21–506): the mirror image of the stock spacing plus 2 px. It keeps its size and ends 3 px before the sensor view.

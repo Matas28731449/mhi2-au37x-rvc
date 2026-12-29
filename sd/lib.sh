@@ -16,8 +16,8 @@ LSD_JXE=$ROOT/net/mmx/ifs/lsd.jxe
 IMAGES=$LSD/images/HMIEarlyAppsEvoHighScale
 KZBS=$LSD/kzbs/HMISystemEvoHighScale
 DM_DIR=$SYS/etc/eso/production
-STATE=$APP/root/improved-rvc
-BACKUP=$STATE/backup
+# Releases up to v0.1.5 kept a note of the installed version here.
+OLD_STATE=$APP/root/improved-rvc
 
 JAR=rvc_left_drawer.jar
 DM_FILES="displaymanager.json"
@@ -33,8 +33,8 @@ LSD_SHA=${RVC_TEST_LSD_SHA:-8f490536cdedb5ce8594a36fb18b00475d8c8eff}
 
 LOG=/dev/null
 for d in "${TMPDIR:-}" /tmp /dev/shmem; do
-    if [ -n "$d" ] && [ -d "$d" ] && ( echo "" > "$d/improved-rvc.log" ) 2>/dev/null; then
-        LOG=$d/improved-rvc.log
+    if [ -n "$d" ] && [ -d "$d" ] && ( echo "" > "$d/fullscreen-rvc.log" ) 2>/dev/null; then
+        LOG=$d/fullscreen-rvc.log
         break
     fi
 done
@@ -109,6 +109,7 @@ put_file() {
 }
 
 # Checks every file of the package against MANIFEST (cksum, sha1, size, path).
+# MODE is one of them, so a card holding parts of both packages is refused.
 verify_payload() {
     bad=0
     while read -r crc sha size path; do
@@ -180,6 +181,18 @@ can_write() {
     ( echo test > "$1/.rvc_write_test" ) 2>/dev/null || return 1
     rm -f "$1/.rvc_write_test" 2>/dev/null
     return 0
+}
+
+# Removes the folder releases up to v0.1.5 left on the unit, unless it holds
+# files one of them saved from this unit.
+drop_old_state() {
+    [ -d "$OLD_STATE" ] || return 0
+    if [ -d "$OLD_STATE/backup" ]; then
+        say "note: an earlier release saved files of this unit in"
+        say "      $OLD_STATE/backup - left there"
+        return 0
+    fi
+    rm -rf "$OLD_STATE" 2>/dev/null
 }
 
 make_writable() {
