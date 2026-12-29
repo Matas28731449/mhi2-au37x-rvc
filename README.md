@@ -217,6 +217,10 @@ sh tools/test-sd.sh sh dash ksh
 
 The first builds both archives into `dist/`. The second runs them against a fake unit under each shell named: install, repeat, uninstall, wrong firmware, damaged card and more.
 
+## Contributing
+
+Changes come in as pull requests and are merged only after the owner's review; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Credits and licence
 
 - Fullscreen camera mod: [mrfixpl](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen), copied at commit `f8dc980`. That project has no licence file and asks that it not be used commercially.
