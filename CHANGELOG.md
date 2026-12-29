@@ -2,6 +2,11 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.5
+
+- With the tab at the left edge, its corner overlapped the top-left corner of the open list by about 5 px; in the stock layout the two only touch. The list is now shifted 6 px to the right while a parking view is shown (27–512 px instead of 21–506): the mirror image of the stock spacing plus 2 px. It keeps its size and ends 3 px before the sensor view.
+- Passed desktop tests only.
+
 ## v0.1.4
 
 v0.1.3 was confirmed on a car: list on the left at its stock size, line and tab at the left screen edge, left softkey lit, no black bars at the sides. One faint line was still left at the popup's old border.

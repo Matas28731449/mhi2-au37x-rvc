@@ -444,13 +444,17 @@ public class Harness {
         check("hint tab keeps its height on screen (box y unchanged)", hintBox.getY() == 0 && tabHolder.getY() == -20 && tab.getY() == 30);
         check("the popup itself is not moved", popup.getX() == 515 && popup.getWidth() == 287 && background.getX() == 11);
 
-        System.out.println("5. the list is not moved: it already opens left of the popup");
+        System.out.println("5. the list stays left of the popup and is shifted 6 px to the right, clear of the tab");
         float[] leftPos = applyProperties(drawerRenderer, drawerNode);
-        check("drawer node where the stock renderer puts it", leftPos[0] == stockX && leftPos[1] == stockY && stockX == 21f);
-        check("list covers 21..506: clear of the popup at 515", stockX + menu.getX() + menu.getWidth() == 506f && 506 < popup.getX());
+        System.out.println("        (stock renderer now puts the drawer node at x=" + leftPos[0] + " y=" + leftPos[1] + ")");
+        check("stock place was 21", stockX == 21f);
+        check("drawer node at 27, same height", leftPos[0] == 27f && leftPos[1] == stockY);
+        check("list covers 27..512: still clear of the popup at 515", leftPos[0] + menu.getX() + menu.getWidth() == 512f && 512 < popup.getX());
+        check("mirror image of the stock spacing plus 2 px: stock, tab began 4 px before the list's end (502 vs 506);"
+                + " now the list begins 2 px before the tab's end (27 vs 29)", 502f - 506f + 2f == leftPos[0] - tabB);
         check("list and title keep their size and place inside the drawer",
                 menu.getX() == 0 && menu.getWidth() == 485 && menu.getHeight() == 325 && title.getX() == 0 && title.getWidth() == 485
-                        && drawer.getX() == 21 && drawer.getWidth() == 400);
+                        && drawer.getY() == 90 && drawer.getWidth() == 400 && drawer.getHeight() == 600);
         check("drawer node is not scaled or flipped", drawerNode.fake.sx == drawerNode.fake.sy && drawerNode.fake.sx > 0f);
 
         System.out.println("6. keys while the popup is on the left");
@@ -513,7 +517,8 @@ public class Harness {
         check("hint tab back at 502..523", hintScreenX(popup, hintBox, true, -13) == 502f && hintScreenX(popup, hintBox, true, 8) == 523f);
         check("line back at 526", dividerBox.getX() == 0 && dividerBox.getY() == 0 && dividerBox.getWidth() == 304 && dividerBox.getHeight() == 480
                 && popup.getX() + dividerBox.getX() + divider.getX() == 526);
-        check("drawer still at its stock place", applyProperties(drawerRenderer, drawerNode)[0] == stockX);
+        check("list back at its stock place (21)", applyProperties(drawerRenderer, drawerNode)[0] == stockX && drawer.getX() == 21
+                && drawer.getY() == 90 && drawer.getWidth() == 400 && drawer.getHeight() == 600);
         check("light back to stock", light(dfm, 8) == 78);
         check("keys back to stock", popupPredicate(drawer, "isOptionDrawerKey", 11) && !popupPredicate(drawer, "isOptionDrawerKey", 9)
                 && drawer.isOptionDrawerDirection(4) && predicate(dfm, "isKeyCodeForOptionDrawer", 11));
@@ -532,7 +537,7 @@ public class Harness {
         initializeWidget.invoke(drawer);
         check("on the left", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 8f && hintScreenX(popup, hintBox, true, -13) == 29f
                 && dividerBox.getX() == -526);
-        check("drawer not moved", applyProperties(drawerRenderer, drawerNode)[0] == stockX);
+        check("list at 27", applyProperties(drawerRenderer, drawerNode)[0] == 27f);
 
         System.out.println("11. every parking screen, and only those");
         int[] parking = {2100000, 2100001, 2100002, 2100037};
@@ -557,7 +562,8 @@ public class Harness {
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
         ltrLanguage = false;
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
-        check("inactive", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isAutoDisableMirrorOnLTR() == stockAuto && dividerBox.getX() == 0);
+        check("inactive", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isAutoDisableMirrorOnLTR() == stockAuto && dividerBox.getX() == 0
+                && drawer.getX() == 21);
         ltrLanguage = true;
 
         System.out.println("14. a helper that fails never breaks the stock classes");
@@ -574,7 +580,8 @@ public class Harness {
             }
         }));
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
-        check("clean at the end", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror && dividerBox.getX() == 0);
+        check("clean at the end", !LeftDrawer.isActive() && hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror && dividerBox.getX() == 0
+                && drawer.getX() == 21);
 
         System.out.println("15. the parking view's own copy of the line (at the popup's old border, 526)");
         // camera view, as the stock screen file builds it
@@ -660,7 +667,26 @@ public class Harness {
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
         check("and back", viewLine.getOpacityGuide() == 1f);
         initializeWidget.invoke(drawer);
-        check("clean before the last part", !LeftDrawer.isActive() && hintBox.getX() == 0 && dividerBox.getX() == 0);
+        check("clean before the last part", !LeftDrawer.isActive() && hintBox.getX() == 0 && dividerBox.getX() == 0 && drawer.getX() == 21);
+
+        System.out.println("15b. the list is never pushed onto the popup, and never moved without a menu");
+        menu.setBounds(0, 0, 480, 325);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("a narrower list (480) is shifted further and ends at the same place: 32..512",
+                drawer.getX() == 32 && drawer.getX() + 480 == 512 && 512 < popup.getX());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        check("and is put back", drawer.getX() == 21);
+        menu.setBounds(0, 0, 492, 325);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("a wider list (492), whose mirror image would lie left of its stock place, is not moved", drawer.getX() == 21 && LeftDrawer.isLeft());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        menu.setBounds(0, 0, 485, 325);
+        drawer.remove(menu);
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(2100001)});
+        check("a drawer without a menu is not moved, tab and line still go left", drawer.getX() == 21 && dividerBox.getX() == -526 && LeftDrawer.isLeft());
+        callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
+        drawer.add(menu);
+        check("clean again", drawer.getX() == 21 && hintBox.getX() == 0 && dividerBox.getX() == 0);
 
         System.out.println("16. a popup without a line: the tab alone goes to the edge");
         popup.remove(dividerBox);
@@ -668,6 +694,7 @@ public class Harness {
         destroyWidget.invoke(drawer);
         initializeWidget.invoke(drawer);
         check("tab spans 0..21", LeftDrawer.isLeft() && hintScreenX(popup, hintBox, true, 8) == 0f && hintScreenX(popup, hintBox, true, -13) == 21f);
+        check("without a line the list is not moved", drawer.getX() == 21);
         callStock(dfm, "setScreen", setScreenTypes, new Object[] {null, screen(1234)});
         check("restored", hintBox.getX() == 0 && hintBox.isMirrorEnabled() == stockMirror);
 
