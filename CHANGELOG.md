@@ -2,6 +2,17 @@
 
 Each `## vX.Y.Z` section becomes the notes of that release. Releases are always tagged `v<major>.<minor>.<patch>`.
 
+## v0.1.3
+
+The second try on a car showed that v0.1.2 put the options list on the wrong side. The stock list already opens left of the sensor view (21–506 px); v0.1.1's photo, which the "stock position" had been read from, showed that release's own mirroring. v0.1.2 mirrored the list once more, onto the sensor view. The list is now left where the stock software puts it.
+
+- Options list: no longer moved. Left softkey and rotary pushed left still open and close it; the right softkey still does nothing.
+- The thin line on the popup's left border is moved to the left screen edge, and the hint tab sticks out of it into the screen.
+- While the list is open the left softkey is lit instead of the right.
+- Fullscreen camera: 12 blank samples are cut off each side of the camera's line, which removes the black bars at the sides. `displaymanager.json` therefore differs from the upstream mod now; installing over an earlier release replaces it.
+- The jar replaces two classes instead of three (`PopupDrawerRendererHigh` is stock again).
+- The tab at the left edge and the keys were confirmed on a car with v0.1.2. The line, the softkey light and the trimmed edges have passed desktop tests only.
+
 ## v0.1.2
 
 The first try on a car showed that v0.1.1 moved the wrong list. The list and the red hint tab seen on the camera view belong to the parking-sensor popup, which has an options drawer of its own; v0.1.1 moved the screen's option drawer instead. This release moves the popup's.

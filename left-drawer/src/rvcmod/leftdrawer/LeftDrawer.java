@@ -6,52 +6,50 @@ import de.audi.atip.hmi.view.Screen;
 import de.esolutions.hmi.widgets.audi.base.AbstractWidget;
 import de.esolutions.hmi.widgets.audi.base.eal.EALManager;
 import de.esolutions.hmi.widgets.audi.base.eal.HMITerminalEAL;
-import de.esolutions.hmi.widgets.audi.base.eal.IWrappedNode3D;
-import de.esolutions.hmi.widgets.audi.evo.high.widgets.CompositeRendererHigh;
 import de.esolutions.hmi.widgets.audi.evo.high.widgets.MirroredContainerController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.ContainerController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.IconController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.PartialPopupController;
 import de.esolutions.hmi.widgets.audi.evo.widgets.PopupDrawerController;
-import de.esolutions.hmi.widgets.audi.evo.widgets.menu.MenuController;
 
 /**
- * Puts the options list of the parking sensors popup, and the small "hint"
- * tab that shows where it opens, on the left edge of the screen while one of
- * the parking views is shown, and nowhere else.
+ * Puts the hint tab of the parking sensors popup, the thin line it sits on
+ * and the keys of the popup's options list on the left while one of the
+ * parking views is shown, and nowhere else.
  *
  * What is on the screen
  * ---------------------
  * When the car reverses the HMI shows two things: the parking view (camera
  * picture) as the screen, and on top of it the sensors popup, a 287 px wide
  * strip at the right edge with the car and the sensor segments. The options
- * list ("End system", volumes, ...) and its hint tab belong to that popup, not
- * to the screen: the popup has a drawer of its own (PopupDrawerController). In
- * the stock layout the tab sits on the popup's left border and the list opens
- * over the popup, against the right edge of the screen.
+ * list ("End system", volumes, ...), the hint tab and the line belong to that
+ * popup, not to the screen: the popup has a drawer of its own
+ * (PopupDrawerController).
+ *
+ * In the stock layout the line runs down the popup's left border (screen x
+ * 526), the tab sticks out of it to the left, and the list opens LEFT of the
+ * popup, at screen x 21..506, with the right softkey. So the list is already
+ * where it should be and is not moved.
  *
  * What this class changes while a parking view is the current screen
  * ------------------------------------------------------------------
- *  - The list keeps its size and its inside (rows, text, drop-downs) and is
- *    only placed at the mirrored position, against the left edge, with the
- *    slide animation mirrored as well. This is the placement the stock
- *    renderer itself uses for right-to-left languages.
- *  - The hint tab is moved to the left edge and turned around, by switching
- *    on the mirroring its stock container already has for right-to-left
- *    languages.
+ *  - The line is moved to the left screen edge.
+ *  - The hint tab is moved with it and turned around, so it sticks out of the
+ *    line into the screen, by switching on the mirroring its stock container
+ *    already has for right-to-left languages.
  *  - Left softkey / rotary pushed left open and close the list. The right
  *    softkey is bound to nothing; pushing the rotary right only closes an
  *    open list. The screen's own option drawer is not reachable with the
  *    drawer keys while the popup is there (in the stock layout the popup
  *    takes the right softkey before the screen sees it, so that drawer was
  *    not reachable there either).
+ *  - While the list is open the left softkey is lit instead of the right.
  *
- * The sensors popup itself and the camera picture are not touched.
+ * The sensors popup itself, the list and the camera picture are not touched.
  *
- * It is called from thin wrappers patched into three stock classes:
- * DrawerFocusManager (screen changes and the screen's drawer keys),
- * PopupDrawerController (the popup drawer's keys and lifetime) and
- * PopupDrawerRendererHigh (where the open list is placed).
+ * It is called from thin wrappers patched into two stock classes:
+ * DrawerFocusManager (screen changes, the screen's drawer keys, the softkey
+ * light) and PopupDrawerController (the popup drawer's keys and lifetime).
  *
  * Runs on the unit's J9 CDC/Foundation 1.1 VM: no generics, no string
  * concatenation, no class literals, no boxing.
@@ -68,6 +66,12 @@ public final class LeftDrawer {
     private static final int JOYSTICK_EAST = 4;
     private static final int JOYSTICK_WEST = 8;
     private static final int DRAWERS_CLOSED = 16;
+    private static final int OPTION_DRAWER = 8;
+    /** Softkey lights: left and right of the rotary knob. */
+    private static final int LIGHT_LEFT = 77;
+    private static final int LIGHT_RIGHT = 78;
+    /** Width of the line's image (2100003.png). Its widget has no size of its own. */
+    private static final int LINE_WIDTH = 5;
 
     /** Full-screen parking views. */
     private static final int SCREEN_PARKING_PLA = 2100000;
@@ -92,6 +96,13 @@ public final class LeftDrawer {
     private static boolean hintAutoDisable;
     /** True once the popup of the current drawer has been searched for its hint tab. */
     private static boolean hintSearched;
+
+    /** The line's container while it is moved to the left, with where it was before. */
+    private static MirroredContainerController line;
+    private static int lineX;
+    private static int lineY;
+    private static int lineWidth;
+    private static int lineHeight;
 
     private LeftDrawer() {
     }
@@ -125,6 +136,7 @@ public final class LeftDrawer {
                 restoreHint();
             } catch (Throwable t2) {
                 hint = null;
+                line = null;
             }
         }
     }
@@ -184,14 +196,19 @@ public final class LeftDrawer {
         }
     }
 
-    // ------------------------------------------------------------------ hint tab
+    // ------------------------------------------------------------------ line and hint tab
 
     /**
-     * The popup holds the tab's icons in a plain container inside a "mirrored
-     * container". Mirrored, that container draws a child at
-     * (its x + its width - child x), turned around. It is moved so that the
-     * tab's right end lands on screen x = 0: the tab then covers 0..(its width)
-     * and points into the screen.
+     * The popup holds the line's icon in one "mirrored container" and the
+     * tab's icons, inside a plain container, in another. Neither is mirrored
+     * in a left-to-right language.
+     *
+     * The line's container is only shifted, so the line starts at screen
+     * x = 0. The tab's container is mirrored: it then draws a child at
+     * (its x + its width - child x), turned around. It is placed so that the
+     * tab is the mirror image of where it was, about the line: it sticks out
+     * of the line into the screen, by as much as it stuck out to the left.
+     * Without a line the tab's far end is put on screen x = 0.
      */
     private static void moveHint() {
         AbstractWidget popup = drawer.getParent();
@@ -202,6 +219,9 @@ public final class LeftDrawer {
         if (children == null) {
             return;
         }
+        MirroredContainerController lineBox = null;
+        MirroredContainerController tabBox = null;
+        int tabRight = Integer.MIN_VALUE;
         for (int i = 0; i < children.size(); i++) {
             Object child = children.get(i);
             if (!(child instanceof MirroredContainerController)) {
@@ -211,23 +231,65 @@ public final class LeftDrawer {
             if (box.isMirrorEnabled() && !box.isAutoDisableMirrorOnLTR()) {
                 continue; // already mirrored in this language: not the layout this was made for
             }
-            int right = tabRightEnd(box);
-            if (right == Integer.MIN_VALUE) {
+            if (lineBox == null && lineIcon(box) != null) {
+                lineBox = box;
                 continue;
             }
-            hintX = box.getX();
-            hintY = box.getY();
-            hintWidth = box.getWidth();
-            hintHeight = box.getHeight();
-            hintMirror = box.isMirrorEnabled();
-            hintAutoDisable = box.isAutoDisableMirrorOnLTR();
-            hint = box;
-            box.setBounds(right - popup.getX() - hintWidth, hintY, hintWidth, hintHeight);
-            box.setAutoDisableMirrorOnLTR(false);
-            box.setMirrorEnabled(true);
-            repaint(box);
-            return;
+            if (tabBox == null) {
+                int right = tabRightEnd(box);
+                if (right != Integer.MIN_VALUE) {
+                    tabBox = box;
+                    tabRight = right;
+                }
+            }
         }
+        if (tabBox == null) {
+            return; // not the popup this was made for: leave everything as it is
+        }
+        int lineLeft = Integer.MIN_VALUE;
+        if (lineBox != null) {
+            lineLeft = popup.getX() + lineBox.getX() + lineIcon(lineBox).getX();
+            lineX = lineBox.getX();
+            lineY = lineBox.getY();
+            lineWidth = lineBox.getWidth();
+            lineHeight = lineBox.getHeight();
+            line = lineBox;
+            lineBox.setBounds(lineX - lineLeft, lineY, lineWidth, lineHeight);
+            repaint(lineBox);
+        }
+        hintX = tabBox.getX();
+        hintY = tabBox.getY();
+        hintWidth = tabBox.getWidth();
+        hintHeight = tabBox.getHeight();
+        hintMirror = tabBox.isMirrorEnabled();
+        hintAutoDisable = tabBox.isAutoDisableMirrorOnLTR();
+        hint = tabBox;
+        int x;
+        if (lineLeft != Integer.MIN_VALUE) {
+            // screen x of a point p of the box: before, popup x + box x + p;
+            // mirrored, popup x + new x + width - p. The two add up to
+            // (line's left + line's width), the mirror about the line.
+            x = lineLeft + LINE_WIDTH - 2 * popup.getX() - hintX - hintWidth;
+        } else {
+            x = tabRight - popup.getX() - hintWidth;
+        }
+        tabBox.setBounds(x, hintY, hintWidth, hintHeight);
+        tabBox.setAutoDisableMirrorOnLTR(false);
+        tabBox.setMirrorEnabled(true);
+        repaint(tabBox);
+    }
+
+    /** The single icon of the line's box; null if the box is not the line's. */
+    private static IconController lineIcon(MirroredContainerController box) {
+        List children = box.getChildren();
+        if (children == null || children.size() != 1) {
+            return null;
+        }
+        Object only = children.get(0);
+        if (only instanceof IconController) {
+            return (IconController) only;
+        }
+        return null;
     }
 
     /**
@@ -266,16 +328,22 @@ public final class LeftDrawer {
         return right;
     }
 
+    /** Puts the tab and the line back where the stock layout has them. */
     private static void restoreHint() {
         MirroredContainerController box = hint;
-        if (box == null) {
-            return;
+        if (box != null) {
+            hint = null;
+            box.setBounds(hintX, hintY, hintWidth, hintHeight);
+            box.setMirrorEnabled(hintMirror);
+            box.setAutoDisableMirrorOnLTR(hintAutoDisable);
+            repaint(box);
         }
-        hint = null;
-        box.setBounds(hintX, hintY, hintWidth, hintHeight);
-        box.setMirrorEnabled(hintMirror);
-        box.setAutoDisableMirrorOnLTR(hintAutoDisable);
-        repaint(box);
+        box = line;
+        if (box != null) {
+            line = null;
+            box.setBounds(lineX, lineY, lineWidth, lineHeight);
+            repaint(box);
+        }
     }
 
     private static void repaint(AbstractWidget widget) {
@@ -285,65 +353,6 @@ public final class LeftDrawer {
         } catch (Throwable t) {
             // drawn with the next repaint anyway
         }
-    }
-
-    // ------------------------------------------------------------------ open list
-
-    /**
-     * Called after PopupDrawerRendererHigh.applyProperties has placed the
-     * drawer's node at (x + slide, y). Places it at the mirrored position
-     * instead (the stock renderer does the same for right-to-left languages):
-     * the list ends up as far from the left edge as it was from the right
-     * edge, and slides in from the left. Size and scale are not changed.
-     */
-    public static void placeDrawer(Object renderer, Object controller) {
-        if (!active) {
-            return;
-        }
-        if (!(controller instanceof PopupDrawerController) || !(renderer instanceof CompositeRendererHigh)) {
-            return;
-        }
-        if (drawer == null) {
-            popupCreated(controller);
-        }
-        if (controller != drawer) {
-            return;
-        }
-        update();
-        IWrappedNode3D node = ((CompositeRendererHigh) renderer).getNode();
-        if (node == null) {
-            return;
-        }
-        ContainerController box = (ContainerController) controller;
-        float x = (float) box.getX() + box.getTransX();
-        float y = (float) box.getY() + box.getTransY();
-        int screenWidth = node.getScreenWidth();
-        if (screenWidth <= 0) {
-            return;
-        }
-        // The list covers [x + s*left, x + s*(left + width)] on screen, s being
-        // the drawer's current scale (1 once it is open). Mirrored about the
-        // middle of the screen, with the inside left as it is, that is a node
-        // at screenWidth - x - s*(2*left + width).
-        AbstractWidget menu = menuOf(box);
-        float left = menu == null ? 0.0f : (float) menu.getX();
-        float width = menu == null ? (float) box.getWidth() : (float) menu.getWidth();
-        float scale = box.getScaling();
-        node.setPosition((float) screenWidth - x - scale * (2.0f * left + width), y, 0.0f);
-    }
-
-    private static AbstractWidget menuOf(ContainerController box) {
-        List children = box.getChildren();
-        if (children == null) {
-            return null;
-        }
-        for (int i = 0; i < children.size(); i++) {
-            Object child = children.get(i);
-            if (child instanceof MenuController) {
-                return (AbstractWidget) child;
-            }
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------ keys
@@ -387,6 +396,22 @@ public final class LeftDrawer {
         }
         if (what == SELECTION_DIRECTION) {
             return code == JOYSTICK_EAST;
+        }
+        return stock;
+    }
+
+    // ------------------------------------------------------------------ softkey light
+
+    /**
+     * Replaces DrawerFocusManager.getIlluminationKey, which names the softkey
+     * to light for a drawer. With the popup's list open (the screen's own
+     * drawers are closed then) the stock answer is the right softkey; here the
+     * list is opened with the left one, so that one is lit.
+     */
+    public static int light(Object manager, int drawerKind, int state, int stock) {
+        if (active && drawer != null && manager == focusManager && drawerKind == OPTION_DRAWER
+                && state == DRAWERS_CLOSED && stock == LIGHT_RIGHT) {
+            return LIGHT_LEFT;
         }
         return stock;
     }

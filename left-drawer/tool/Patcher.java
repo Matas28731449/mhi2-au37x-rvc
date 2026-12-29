@@ -21,7 +21,6 @@ import jdk.internal.org.objectweb.asm.Type;
  *
  *   Patcher dfm       stock DrawerFocusManager.class       out.class
  *   Patcher popup     stock PopupDrawerController.class    out.class
- *   Patcher renderer  stock PopupDrawerRendererHigh.class  out.class
  *   Patcher downgrade javac output .class                  out.class
  *
  * Stock methods are not edited. A method that needs new behaviour is renamed
@@ -35,9 +34,6 @@ public final class Patcher implements Opcodes {
     static final String DFM = "de/esolutions/hmi/widgets/audi/evo/DrawerFocusManager";
     static final String POPUP = "de/esolutions/hmi/widgets/audi/evo/widgets/PopupDrawerController";
     static final String POPUP_SUPER = "de/esolutions/hmi/widgets/audi/evo/widgets/ContainerController";
-    static final String RENDERER = "de/esolutions/hmi/widgets/audi/evo/high/widgets/PopupDrawerRendererHigh";
-    static final String CONTROLLER_DESC = "Lde/esolutions/hmi/widgets/audi/base/widgets/AbstractWidgetController;";
-    static final String APPLY_DESC = "(Lde/esolutions/hmi/widgets/audi/evo/high/RedrawContextHigh;)V";
     static final String TERMINAL_DESC = "Lde/esolutions/hmi/widgets/audi/base/HMITerminalImpl;";
     static final String SET_SCREEN_DESC = "(Lde/audi/atip/hmi/view/IScreenData;Lde/audi/atip/hmi/view/Screen;)V";
     static final String SUFFIX = "$stock";
@@ -45,7 +41,7 @@ public final class Patcher implements Opcodes {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 3) {
-            throw new IllegalArgumentException("usage: Patcher dfm|popup|renderer|downgrade in.class out.class");
+            throw new IllegalArgumentException("usage: Patcher dfm|popup|downgrade in.class out.class");
         }
         byte[] in = Files.readAllBytes(new File(args[1]).toPath());
         byte[] out;
@@ -53,8 +49,6 @@ public final class Patcher implements Opcodes {
             out = patchDfm(in);
         } else if ("popup".equals(args[0])) {
             out = patchPopup(in);
-        } else if ("renderer".equals(args[0])) {
-            out = patchRenderer(in);
         } else if ("downgrade".equals(args[0])) {
             out = downgrade(in);
         } else {
@@ -182,6 +176,7 @@ public final class Patcher implements Opcodes {
                 keyWrapper(cv, "isOptionDrawerDirection", 2);
                 keyWrapper(cv, "isSelectionDrawerDirection", 3);
                 setScreenWrapper(cv);
+                lightWrapper(cv);
                 super.visitEnd();
             }
         };
@@ -190,6 +185,7 @@ public final class Patcher implements Opcodes {
         renamer.rename("isOptionDrawerDirection", "(I)Z");
         renamer.rename("isSelectionDrawerDirection", "(I)Z");
         renamer.rename("setScreen", SET_SCREEN_DESC);
+        renamer.rename("getIlluminationKey", "(I)I");
         renamer.requireField("terminal", TERMINAL_DESC);
         renamer.requireField("state", "I");
         reader.accept(renamer, 0);
@@ -229,6 +225,41 @@ public final class Patcher implements Opcodes {
         mv.visitVarInsn(ILOAD, 2);
         mv.visitInsn(IRETURN);
         mv.visitMaxs(5, 3);
+        mv.visitEnd();
+    }
+
+    /**
+     * private int getIlluminationKey(int drawerKind) {
+     *     int stock = this.getIlluminationKey$stock(drawerKind);
+     *     try { return LeftDrawer.light(this, drawerKind, this.state, stock); }
+     *     catch (Throwable t) { return stock; }
+     * }
+     */
+    static void lightWrapper(ClassVisitor cv) {
+        MethodVisitor mv = cv.visitMethod(ACC_PRIVATE, "getIlluminationKey", "(I)I", null, null);
+        Label start = new Label();
+        Label end = new Label();
+        Label handler = new Label();
+        mv.visitCode();
+        mv.visitTryCatchBlock(start, end, handler, "java/lang/Throwable");
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitVarInsn(ILOAD, 1);
+        mv.visitMethodInsn(INVOKESPECIAL, DFM, "getIlluminationKey" + SUFFIX, "(I)I", false);
+        mv.visitVarInsn(ISTORE, 2);
+        mv.visitLabel(start);
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitVarInsn(ILOAD, 1);
+        mv.visitVarInsn(ALOAD, 0);
+        mv.visitFieldInsn(GETFIELD, DFM, "state", "I");
+        mv.visitVarInsn(ILOAD, 2);
+        mv.visitMethodInsn(INVOKESTATIC, HELPER, "light", "(Ljava/lang/Object;III)I", false);
+        mv.visitInsn(IRETURN);
+        mv.visitLabel(end);
+        mv.visitLabel(handler);
+        mv.visitInsn(POP);
+        mv.visitVarInsn(ILOAD, 2);
+        mv.visitInsn(IRETURN);
+        mv.visitMaxs(4, 3);
         mv.visitEnd();
     }
 
@@ -374,58 +405,6 @@ public final class Patcher implements Opcodes {
         }
         mv.visitInsn(RETURN);
         mv.visitMaxs(1, 1);
-        mv.visitEnd();
-    }
-
-    // ---------------------------------------------------------------- PopupDrawerRendererHigh
-
-    static byte[] patchRenderer(byte[] in) {
-        ClassReader reader = new ClassReader(in);
-        ClassWriter writer = new ClassWriter(reader, 0);
-        Renamer renamer = new Renamer(writer, RENDERER) {
-            @Override
-            public void visitEnd() {
-                check();
-                applyPropertiesWrapper(cv);
-                super.visitEnd();
-            }
-        };
-        renamer.rename("applyProperties", APPLY_DESC);
-        reader.accept(renamer, 0);
-        return writer.toByteArray();
-    }
-
-    /**
-     * protected void applyProperties(RedrawContextHigh context) {
-     *     this.applyProperties$stock(context);
-     *     try { LeftDrawer.placeDrawer(this, this.controller); } catch (Throwable t) { }
-     * }
-     * "controller" is the protected field inherited from CompositeRendererHigh;
-     * the stock method reads it through this class's name in the same way.
-     */
-    static void applyPropertiesWrapper(ClassVisitor cv) {
-        MethodVisitor mv = cv.visitMethod(ACC_PROTECTED, "applyProperties", APPLY_DESC, null, null);
-        Label start = new Label();
-        Label end = new Label();
-        Label handler = new Label();
-        Label done = new Label();
-        mv.visitCode();
-        mv.visitTryCatchBlock(start, end, handler, "java/lang/Throwable");
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitVarInsn(ALOAD, 1);
-        mv.visitMethodInsn(INVOKESPECIAL, RENDERER, "applyProperties" + SUFFIX, APPLY_DESC, false);
-        mv.visitLabel(start);
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitVarInsn(ALOAD, 0);
-        mv.visitFieldInsn(GETFIELD, RENDERER, "controller", CONTROLLER_DESC);
-        mv.visitMethodInsn(INVOKESTATIC, HELPER, "placeDrawer", "(Ljava/lang/Object;Ljava/lang/Object;)V", false);
-        mv.visitLabel(end);
-        mv.visitJumpInsn(GOTO, done);
-        mv.visitLabel(handler);
-        mv.visitInsn(POP);
-        mv.visitLabel(done);
-        mv.visitInsn(RETURN);
-        mv.visitMaxs(2, 2);
         mv.visitEnd();
     }
 

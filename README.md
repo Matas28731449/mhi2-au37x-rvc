@@ -6,8 +6,8 @@ Rear-view camera improvements for the Audi MIB2 High MMI (MHI2, Harman).
 
 | Part | What it does | Status |
 | --- | --- | --- |
-| [`fullscreen-camera/`](fullscreen-camera/) | Shows the camera picture across the whole screen, with the parking-sensor view drawn over it on the right | From [mrfixpl/Audi-MHI2-RVC-fullscreen](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen), unchanged |
-| [`left-drawer/`](left-drawer/) | Moves the options list of the parking-sensor popup, and its hint tab, from the right to the left edge, so the list no longer covers the sensor view | New. The jar loads on a P5089 unit; **the current layout has passed its desktop test only** |
+| [`fullscreen-camera/`](fullscreen-camera/) | Shows the camera picture across the whole screen, with the parking-sensor view drawn over it on the right | From [mrfixpl/Audi-MHI2-RVC-fullscreen](https://github.com/mrfixpl/Audi-MHI2-RVC-fullscreen), with the camera's blank side edges trimmed |
+| [`left-drawer/`](left-drawer/) | Moves the hint tab of the parking-sensor popup and the line it sits on to the left screen edge, and opens the popup's options list with the left softkey instead of the right | New. Tab and keys confirmed on a car; **the line, the softkey light and the trimmed camera edges have passed desktop tests only** |
 
 The two parts are independent. Install either or both.
 
@@ -15,7 +15,7 @@ The two parts are independent. Install either or both.
 
 Audi A3/S3/RS3 (8V) with MIB2 High, hardware MU1326, firmware `MHI2_ER_AU37x_P5089`.
 
-The left-drawer jar replaces three classes of that exact firmware. Do not put it on any other firmware train or version: rebuild it from that unit's own `lsd.jxe` instead (see [Building](#building-the-left-drawer-jar)).
+The left-drawer jar replaces two classes of that exact firmware. Do not put it on any other firmware train or version: rebuild it from that unit's own `lsd.jxe` instead (see [Building](#building-the-left-drawer-jar)).
 
 ## Before you start
 
@@ -62,6 +62,7 @@ Both archives hold the same files and differ only in `MODE`:
 | `mod/improved-rvc/MANIFEST`, `VERSION` | checksums of every file, and the release |
 | `mod/improved-rvc/fullscreen/` | the modified `displaymanager.json`, 15 images, 4 `.kzb` files |
 | `mod/improved-rvc/stock/` | the stock versions of the same 20 files, for the uninstall |
+| `mod/improved-rvc/earlier/` | files as earlier releases installed them, so an upgrade replaces them instead of saving them as the unit's own |
 | `mod/improved-rvc/left-drawer/rvc_left_drawer.jar` | the options-list patch |
 
 ## Install by hand over SSH
@@ -100,6 +101,8 @@ Files are in [`fullscreen-camera/MHI2_AU37x/modification/`](fullscreen-camera/MH
 
 The PNGs in `_kzb/` are the textures packed inside the `.kzb` files, kept for reference; they are not copied to the unit.
 
+`displaymanager.json` differs from the upstream mod in one place: the camera's line is 720 samples wide and its first and last few samples are blank, which shows as black bars at the sides when the whole line is stretched across the screen. Here 12 samples are cut off each side (`"source"` `x` 12, `w` 696). If a sliver of black is still visible on your camera, raise `x` and lower `w` by twice as much.
+
 From the `modification` folder on your computer, with the partitions writable:
 
 ```bash
@@ -120,29 +123,32 @@ Reboot the unit. To go back, copy the files from `_originals` the same way.
 
 ### What changes
 
-When the car reverses, the MMI shows the camera view as the screen and, on top of it, the parking-sensor popup: the strip at the right edge with the car and the sensor segments. The options list ("End system", volumes, …) and the small red hint tab belong to that popup.
+When the car reverses, the MMI shows the camera view as the screen and, on top of it, the parking-sensor popup: the strip at the right edge with the car and the sensor segments. The options list ("End system", volumes, …), the small red hint tab and the thin line the tab sits on belong to that popup.
+
+The stock list already opens left of the popup, at 21–506 px of 800, so it does not cover the sensor view; it is not moved. What the stock layout has on the right is everything that leads to it: the line, the tab, the softkey and the softkey's light.
 
 Only while one of the four full-screen parking views is the current screen (camera, sensors only, park assist, trailer assist) and the MMI language is left-to-right:
 
 | | Stock | With the patch |
 | --- | --- | --- |
-| Hint tab | on the popup's left border (about 502–523 px of 800) | at the left screen edge (0–21 px), turned around |
-| Options list | opens against the right edge, over the sensor view | same size, opens against the left edge and ends left of the sensor view |
-| Inside of the list | text left, drop-downs right | unchanged |
+| Line | down the popup's left border (526 px) | down the left screen edge |
+| Hint tab | sticks out of the line to the left (about 502–523 px) | sticks out of the line to the right (about 8–29 px), turned around |
+| Options list | 21–506 px, left of the sensor view | unchanged |
 | Left softkey | nothing | opens / closes the list |
 | Right softkey | opens / closes the list | nothing |
 | Rotary pushed left | closes an open list | opens / closes the list |
 | Rotary pushed right | opens / closes the list | closes the list if it is open, otherwise nothing |
+| Softkey lit while the list is open | right | left |
 | Sensor view | right side | right side, untouched |
 
 When the same popup appears over any other screen (radio, map, CarPlay, …) it is exactly as stock, and no other popup or options list is changed.
 
 Things to expect:
 
-- The list is placed at the mirror image of its stock position: as far from the left edge as it was from the right edge. Its slide animation is mirrored too.
+- The list's opening animation is the stock one: it grows out of the popup's side toward its place on the left.
 - The hint tab is the stock artwork turned around, the way the stock software shows it for right-to-left languages.
 - While the popup is there, the drawer keys do not open the screen's own option drawer. In the stock layout the popup takes the right softkey first, so that drawer was not reachable there either.
-- The hint tab slides in together with the popup when the popup appears.
+- The line and the tab slide in together with the popup when the popup appears.
 - Any error inside the patch falls back to the stock behaviour.
 
 ### Install by hand
@@ -196,17 +202,21 @@ Without the variables both scripts look in a local `_workspace/` folder, which g
 | File | Purpose |
 | --- | --- |
 | [`src/rvcmod/leftdrawer/LeftDrawer.java`](left-drawer/src/rvcmod/leftdrawer/LeftDrawer.java) | All of the patch's logic |
-| [`tool/Patcher.java`](left-drawer/tool/Patcher.java) | Adds thin wrappers to the three stock classes that call into `LeftDrawer`, and writes classes in the format the unit's Java VM accepts |
+| [`tool/Patcher.java`](left-drawer/tool/Patcher.java) | Adds thin wrappers to the two stock classes that call into `LeftDrawer`, and writes classes in the format the unit's Java VM accepts |
 | [`test/Harness.java`](left-drawer/test/Harness.java) | Desktop test: builds the popup from the real (patched) widget classes and checks positions, key mapping and the real key handler |
 
 ### How it works
 
-The popup has an options drawer of its own, separate from the option drawer of the screen. The stock software can already show both the list and the hint tab on the other side; it does so for right-to-left languages. While a parking view is the current screen the patch uses the same two mechanisms for left-to-right languages:
+The popup has an options drawer of its own, separate from the option drawer of the screen, with its own key handling. While a parking view is the current screen the patch:
 
-- the drawer's renderer places the list at the mirrored position, without scaling or flipping it, so everything inside looks as stock;
-- the hint tab sits in a "mirrored container", whose mirroring is switched on and whose box is moved so the tab lands on the left screen edge. Both are put back when the parking view is left or the popup goes away.
+- answers that drawer's "is this my key?" questions with the left softkey and the rotary pushed left instead of the right ones, and keeps the screen's own drawers from reacting to the same keys;
+- shifts the container that holds the line so the line starts at the left screen edge;
+- mirrors the container that holds the hint tab, with the mirroring the stock software uses for right-to-left languages, placed so the tab is the mirror image of where it was about the line;
+- names the left softkey when the HMI asks which one to light for the open list.
 
-The patched classes are `DrawerFocusManager` (screen changes, and the screen's own drawer keys), `PopupDrawerController` (the popup drawer's keys and lifetime) and `PopupDrawerRendererHigh` (where the open list is placed). Each wrapper catches every error and falls back to the stock method.
+The line and the tab are put back when the parking view is left or the popup goes away.
+
+The patched classes are `DrawerFocusManager` (screen changes, the screen's own drawer keys, the softkey light) and `PopupDrawerController` (the popup drawer's keys and lifetime). Each wrapper catches every error and falls back to the stock method.
 
 ## Releases
 

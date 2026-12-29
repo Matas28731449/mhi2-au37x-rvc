@@ -114,10 +114,12 @@
 		"rvc" : {
 			"norm" : "AUTO",
 			"deinterlace" : "WEAVE",
+			# The camera's line is 720 samples wide, of which the first and last few are
+			# blank; shown in full they are black bars at the sides. 12 are cut off each side.
 			"source":{
-				"x": 0,
+				"x": 12,
 				"y": 0,
-				"w": 720,
+				"w": 696,
 				"h": 480
 			},
 			"target":{

@@ -6,8 +6,8 @@
 #   1. checks the package on the card, the firmware and the target files,
 #      and stops before the first write if anything is off
 #   2. fullscreen camera: replaces 15 images, 4 .kzb files and
-#      displaymanager.json; a file that is neither stock nor this mod is saved
-#      first, for the uninstall
+#      displaymanager.json; a file that is neither stock, nor this mod, nor
+#      an earlier release of it is saved first, for the uninstall
 #   3. left-side options list: adds one jar to the HMI's jars folder
 #
 # Running it again is safe; files already in place are left alone.
@@ -90,17 +90,19 @@ if [ "$WANT_FULLSCREEN" = 1 ] && ! can_write "$DM_DIR"; then
     exit 1
 fi
 
-# install_group LABEL SRC STOCK DEST BACKUP FILE...
+# install_group LABEL SRC STOCK EARLIER DEST BACKUP FILE...
+# EARLIER holds files as earlier releases of this package installed them: such
+# a file on the unit is this mod's own and is replaced without saving it.
 install_group() {
-    label=$1; src=$2; stock=$3; dest=$4; bak=$5
-    shift 5
+    label=$1; src=$2; stock=$3; earlier=$4; dest=$5; bak=$6
+    shift 6
     written=0; kept=0; saved=0
     for f in "$@"; do
         if same_file "$src/$f" "$dest/$f"; then
             kept=$((kept + 1))
             continue
         fi
-        if [ ! -f "$bak/$f" ] && ! same_file "$stock/$f" "$dest/$f"; then
+        if [ ! -f "$bak/$f" ] && ! same_file "$stock/$f" "$dest/$f" && ! same_file "$earlier/$f" "$dest/$f"; then
             mkdir -p "$bak" 2>/dev/null
             if ! put_file "$dest/$f" "$bak/$f" 644; then
                 say "!! could not save the unit's own $f"
@@ -123,9 +125,9 @@ FAILED=0
 if [ "$WANT_FULLSCREEN" = 1 ]; then
     # displaymanager.json goes last: it is the file that switches the camera
     # picture to fullscreen, and the new images belong with it.
-    install_group "images" "$P/fullscreen/images" "$P/stock/images" "$IMAGES" "$BACKUP/images" $IMAGE_FILES \
-        && install_group "kzbs" "$P/fullscreen/kzbs" "$P/stock/kzbs" "$KZBS" "$BACKUP/kzbs" $KZB_FILES \
-        && install_group "displaymanager.json" "$P/fullscreen" "$P/stock" "$DM_DIR" "$BACKUP" $DM_FILES \
+    install_group "images" "$P/fullscreen/images" "$P/stock/images" "$P/earlier/images" "$IMAGES" "$BACKUP/images" $IMAGE_FILES \
+        && install_group "kzbs" "$P/fullscreen/kzbs" "$P/stock/kzbs" "$P/earlier/kzbs" "$KZBS" "$BACKUP/kzbs" $KZB_FILES \
+        && install_group "displaymanager.json" "$P/fullscreen" "$P/stock" "$P/earlier" "$DM_DIR" "$BACKUP" $DM_FILES \
         || FAILED=1
 fi
 

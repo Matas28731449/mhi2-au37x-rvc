@@ -17,7 +17,7 @@ PAY=$STAGE/mod/improved-rvc
 MOD=$REPO/fullscreen-camera/MHI2_AU37x
 
 rm -rf "$DIST"
-mkdir -p "$PAY/fullscreen/images" "$PAY/fullscreen/kzbs" "$PAY/stock/images" "$PAY/stock/kzbs" "$PAY/left-drawer"
+mkdir -p "$PAY/fullscreen/images" "$PAY/fullscreen/kzbs" "$PAY/stock/images" "$PAY/stock/kzbs" "$PAY/earlier" "$PAY/left-drawer"
 
 cp "$REPO/sd/command.sh" "$REPO/sd/custom.sh" "$STAGE/mod/"
 cp "$REPO/sd/install.sh" "$REPO/sd/uninstall.sh" "$REPO/sd/lib.sh" "$PAY/"
@@ -27,6 +27,8 @@ cp "$MOD/modification/displaymanager.json" "$PAY/fullscreen/"
 cp "$MOD/modification/"*.png "$PAY/fullscreen/images/"
 cp "$MOD/modification/"*.kzb "$PAY/fullscreen/kzbs/"
 cp "$MOD/_originals/displaymanager.json" "$PAY/stock/"
+# files as earlier releases installed them, so an upgrade knows them as its own
+cp "$REPO/sd/earlier/displaymanager.json" "$PAY/earlier/"
 cp "$MOD/_originals/"*.png "$PAY/stock/images/"
 cp "$MOD/_originals/"*.kzb "$PAY/stock/kzbs/"
 cp "$REPO/left-drawer/rvc_left_drawer.jar" "$PAY/left-drawer/"
@@ -60,6 +62,7 @@ mod/command.sh
 mod/custom.sh
 mod/improved-rvc/MANIFEST
 mod/improved-rvc/VERSION
+mod/improved-rvc/earlier/displaymanager.json
 mod/improved-rvc/fullscreen/displaymanager.json
 mod/improved-rvc/install.sh
 mod/improved-rvc/left-drawer/rvc_left_drawer.jar
@@ -74,7 +77,7 @@ for d in fullscreen stock; do
     [ "$(ls "$PAY/$d/images" | wc -l | tr -d ' ')" = 15 ] || { echo "$d: expected 15 images" >&2; exit 1; }
     [ "$(ls "$PAY/$d/kzbs" | wc -l | tr -d ' ')" = 4 ] || { echo "$d: expected 4 kzb files" >&2; exit 1; }
 done
-[ "$(wc -l < "$PAY/MANIFEST" | tr -d ' ')" = 45 ] || { echo "MANIFEST: expected 45 entries" >&2; exit 1; }
+[ "$(wc -l < "$PAY/MANIFEST" | tr -d ' ')" = 46 ] || { echo "MANIFEST: expected 46 entries" >&2; exit 1; }
 
 echo install > "$PAY/MODE"
 (cd "$STAGE" && zip -q -r -X "$DIST/$NAME-install-sd.zip" mod)

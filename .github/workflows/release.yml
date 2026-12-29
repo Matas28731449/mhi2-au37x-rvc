@@ -39,7 +39,7 @@ jobs:
           set -eu
           J=left-drawer/rvc_left_drawer.jar
           unzip -tq "$J"
-          want="de/esolutions/hmi/widgets/audi/evo/DrawerFocusManager.class de/esolutions/hmi/widgets/audi/evo/high/widgets/PopupDrawerRendererHigh.class de/esolutions/hmi/widgets/audi/evo/widgets/PopupDrawerController.class rvcmod/leftdrawer/LeftDrawer.class "
+          want="de/esolutions/hmi/widgets/audi/evo/DrawerFocusManager.class de/esolutions/hmi/widgets/audi/evo/widgets/PopupDrawerController.class rvcmod/leftdrawer/LeftDrawer.class "
           have=$(unzip -Z1 "$J" | LC_ALL=C sort | tr '\n' ' ')
           [ "$have" = "$want" ] || { echo "unexpected jar contents: $have"; exit 1; }
           for c in $want; do

@@ -189,6 +189,16 @@ scenarios() {
     card "$UNINSTALL_ZIP"; run
     all_stock "uninstall after manual mod"
 
+    echo "11b upgrade from an earlier release: its displaymanager.json is replaced, not saved as the unit's own"
+    fresh_unit; cp "$MOD"/modification/*.png "$IMAGES/"; cp "$MOD"/modification/*.kzb "$KZBS/"
+    cp "$REPO/sd/earlier/displaymanager.json" "$DM"
+    differ "$REPO/sd/earlier/displaymanager.json" "$MOD/modification/displaymanager.json" "earlier file equals the current one"
+    card "$INSTALL_ZIP"; run
+    rc_is 0 "upgrade"; said "displaymanager.json: 1 written, 0 already in place"; said "images: 0 written, 15 already in place"
+    all_modified "upgrade"; missing "$STATE/backup" "earlier release's file saved as if it were the unit's own"
+    card "$UNINSTALL_ZIP"; run
+    rc_is 0 "uninstall after upgrade"; all_stock "uninstall after upgrade"
+
     echo "12 option files"
     fresh_unit; card "$INSTALL_ZIP"; : > "$CARD/mod/improved-rvc/SKIP_LEFT_DRAWER"; run
     rc_is 0 "SKIP_LEFT_DRAWER"; all_modified "SKIP_LEFT_DRAWER"; missing "$JAR" "jar installed despite SKIP_LEFT_DRAWER"
